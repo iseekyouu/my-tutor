@@ -135,6 +135,11 @@ brew install flyctl && fly auth login
 fly volumes create data --size 1 --region sin   # диск под базу
 ```
 
+Если `fly` на этом компьютере залогинен в другой аккаунт, положите в `.env` токен
+приложения — `FLY_API_TOKEN` (см. `.env.example`). Bun загружает `.env` при
+`bun run deploy`, и `fly` внутри скрипта работает с этим токеном, а глобальный
+вход `fly auth login` для других проектов не трогается.
+
 Каждый деплой:
 
 ```bash
