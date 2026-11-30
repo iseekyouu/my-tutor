@@ -26,8 +26,6 @@ export function openDb(path: string) {
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     word        TEXT    NOT NULL,
     translation TEXT    NOT NULL,
-    ok          INTEGER NOT NULL DEFAULT 0,
-    fail        INTEGER NOT NULL DEFAULT 0,
     created_at  TEXT    NOT NULL DEFAULT (datetime('now'))
   )`);
   // Теги — отдельная таблица; связь слово ↔ тег — word_tags
@@ -41,6 +39,13 @@ export function openDb(path: string) {
     PRIMARY KEY (word_id, tag_id)
   )`);
   db.run("CREATE INDEX IF NOT EXISTS word_tags_tag ON word_tags(tag_id)");
+  // Счётчики ответов — отдельно от общего словаря (дальше — свои у каждого пользователя).
+  // Строка появляется при первом ответе; нет строки — 0/0
+  db.run(`CREATE TABLE IF NOT EXISTS scores (
+    word_id INTEGER PRIMARY KEY REFERENCES words(id) ON DELETE CASCADE,
+    ok      INTEGER NOT NULL DEFAULT 0,
+    fail    INTEGER NOT NULL DEFAULT 0
+  )`);
 
   // Миграции: колонки, добавленные позже
   const cols = db.query<{ name: string }, []>("PRAGMA table_info(words)").all();
@@ -80,12 +85,21 @@ export function openDb(path: string) {
     })();
   }
 
-  // Теги слова — JSON-массив в порядке добавления
-  const SELECT = `SELECT w.*, (
+  // Миграция: раньше счётчики были колонками words.ok / words.fail — переносим в scores
+  if (cols.some((c) => c.name === "ok")) {
+    db.transaction(() => {
+      db.run("INSERT OR IGNORE INTO scores (word_id, ok, fail) SELECT id, ok, fail FROM words WHERE ok + fail > 0");
+      db.run("ALTER TABLE words DROP COLUMN ok");
+      db.run("ALTER TABLE words DROP COLUMN fail");
+    })();
+  }
+
+  // Теги слова — JSON-массив в порядке добавления; счётчики — из scores
+  const SELECT = `SELECT w.*, COALESCE(s.ok, 0) AS ok, COALESCE(s.fail, 0) AS fail, (
       SELECT json_group_array(name) FROM (
         SELECT t.name FROM word_tags wt JOIN tags t ON t.id = wt.tag_id WHERE wt.word_id = w.id ORDER BY wt.rowid
       )
-    ) AS tags FROM words w`;
+    ) AS tags FROM words w LEFT JOIN scores s ON s.word_id = w.id`;
 
   const row = (r: RawRow | null): WordRow | null => {
     if (!r) return null;
@@ -101,17 +115,19 @@ export function openDb(path: string) {
   const q = {
     all: db.query<RawRow, []>(`${SELECT} ORDER BY w.id DESC`),
     get: db.query<RawRow, { id: number }>(`${SELECT} WHERE w.id = $id`),
-    insert: db.query<{ id: number }, { word: string; translation: string; english: string; thai: string; ok: number; fail: number }>(
-      "INSERT INTO words (word, translation, english, thai, ok, fail) VALUES ($word, $translation, $english, $thai, $ok, $fail) RETURNING id",
+    insert: db.query<{ id: number }, { word: string; translation: string; english: string; thai: string }>(
+      "INSERT INTO words (word, translation, english, thai) VALUES ($word, $translation, $english, $thai) RETURNING id",
     ),
     // thai = null — оставить как есть (клиент его не прислал)
     update: db.query<{ id: number }, { id: number; word: string; translation: string; english: string; thai: string | null }>(
       "UPDATE words SET word = $word, translation = $translation, english = $english, thai = COALESCE($thai, thai) WHERE id = $id RETURNING id",
     ),
     remove: db.query<null, { id: number }>("DELETE FROM words WHERE id = $id"),
-    reset: db.query<null, { id: number }>("UPDATE words SET ok = 0, fail = 0 WHERE id = $id"),
+    reset: db.query<null, { id: number }>("DELETE FROM scores WHERE word_id = $id"),
+    // Прибавить к счётчикам; несуществующее слово (удалили во время теста) — пропускается
     score: db.query<null, { id: number; ok: number; fail: number }>(
-      "UPDATE words SET ok = ok + $ok, fail = fail + $fail WHERE id = $id",
+      `INSERT INTO scores (word_id, ok, fail) SELECT id, $ok, $fail FROM words WHERE id = $id
+       ON CONFLICT (word_id) DO UPDATE SET ok = ok + excluded.ok, fail = fail + excluded.fail`,
     ),
   };
 
@@ -142,10 +158,12 @@ export function openDb(path: string) {
           translation: clean(w.translation),
           english: clean(w.english),
           thai: clean(w.thai),
-          ok: w.ok ?? 0,
-          fail: w.fail ?? 0,
         })!;
         setTags(id, w.tags ?? []);
+        // Импорт из файла приносит счётчики с собой
+        const ok = Math.max(0, w.ok ?? 0);
+        const fail = Math.max(0, w.fail ?? 0);
+        if (ok + fail > 0) q.score.run({ id, ok, fail });
         created.push(get(id)!);
       }
       return created;

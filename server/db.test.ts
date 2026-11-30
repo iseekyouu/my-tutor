@@ -192,6 +192,28 @@ describe("таблица тегов", () => {
   });
 });
 
+describe("счётчики", () => {
+  test("старая база: ok/fail из колонок words переносятся в таблицу scores", () => {
+    const { Database } = require("bun:sqlite");
+    const path = `${require("os").tmpdir()}/slovarik-scores-${Date.now()}.db`;
+    const old = new Database(path);
+    old.run("CREATE TABLE words (id INTEGER PRIMARY KEY AUTOINCREMENT, word TEXT NOT NULL, translation TEXT NOT NULL, ok INTEGER NOT NULL DEFAULT 0, fail INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now')), english TEXT NOT NULL DEFAULT '', thai TEXT NOT NULL DEFAULT '')");
+    old.run("INSERT INTO words (word, translation, ok, fail) VALUES ('naam', 'вода', 3, 1), ('maa', 'идти', 0, 0)");
+    old.close();
+    const db = openDb(path);
+    expect(db.list().map((w) => [w.word, w.ok, w.fail])).toEqual([["maa", 0, 0], ["naam", 3, 1]]);
+    db.saveResults([{ id: 1, success: true }, { id: 2, success: false }, { id: 999, success: true }]);
+    expect(db.list().map((w) => [w.word, w.ok, w.fail])).toEqual([["maa", 0, 1], ["naam", 4, 1]]);
+    db.remove(1);
+    db.close();
+    const check = new Database(path);
+    expect(check.query("PRAGMA table_info(words)").all().some((c: any) => c.name === "ok" || c.name === "fail")).toBe(false);
+    expect(check.query("SELECT word_id, ok, fail FROM scores").all()).toEqual([{ word_id: 2, ok: 0, fail: 1 }]);
+    check.close();
+    require("fs").rmSync(path, { force: true });
+  });
+});
+
 describe("подсказка тайского", () => {
   test("без ключа — понятная ошибка 503", async () => {
     const saved = process.env.GEMINI_API_KEY;

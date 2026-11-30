@@ -123,7 +123,7 @@ button.tag:hover:not(:disabled) { background: var(--accent); color: #fff; }
 .tone-toggle.active { background: var(--accent-2); color: var(--accent); border-color: var(--accent); }
 .tone-grid { display: grid; grid-template-columns: repeat(5, minmax(36px, 52px)); gap: 4px; }
 .tone-grid button { padding: 5px 0; font-size: 18px; line-height: 1.3; }
-.tone-input.is-ok input { border-color: var(--ok); }
+.tone-input.is-ok input { border-color: var(--ok); color: var(--ok); font-weight: 600; }
 .tone-input.is-bad input { border-color: var(--bad); }
 
 .list-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 8px; }
@@ -162,8 +162,8 @@ button.tag:hover:not(:disabled) { background: var(--accent); color: #fff; }
 .answer { text-align: center; font-size: 24px; }
 .word-editor { display: flex; flex-direction: column; gap: 8px; }
 /* После ответа. Компьютер — один ряд: «Засчитать» | «Дальше» (по центру) | «Изменить» */
-.after-answer { flex-wrap: nowrap; }
-.after-answer button { min-width: 0; white-space: nowrap; padding-inline: 8px; }
+.after-answer, .before-answer { flex-wrap: nowrap; }
+.after-answer button, .before-answer button { min-width: 0; white-space: nowrap; padding-inline: 8px; }
 /* Телефон — пирамидка: «Дальше» во всю ширину сверху (там, где была «Проверить»),
    под ним «Засчитать» | «Изменить» */
 @media (max-width: 560px) {
@@ -171,8 +171,8 @@ button.tag:hover:not(:disabled) { background: var(--accent); color: #fff; }
   .after-answer .next-btn { grid-column: 1 / -1; order: -1; padding-block: 14px; }
   .after-answer .next-btn:first-child ~ .edit-btn { grid-column: 1 / -1; } /* «Засчитать» нет */
   /* До ответа так же: «Проверить» во всю ширину — на том же месте потом окажется «Дальше» */
-  .before-answer { flex-direction: column; }
-  .before-answer .primary { padding-block: 14px; }
+  .before-answer { display: grid; grid-template-columns: 1fr 1fr; }
+  .before-answer .primary { grid-column: 1 / -1; order: -1; padding-block: 14px; }
   .kbd-hint { display: none; } /* на телефоне нет Enter */
 }
 

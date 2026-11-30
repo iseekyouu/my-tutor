@@ -14,8 +14,11 @@ export type NewWord = { word: string; translation?: string; english?: string; th
 export type Direction = "foreign" | "native"; // что показываем
 export type Settings = { direction: Direction; strictTones: boolean };
 
-/** overruled — ответ сочли неверным, но пользователь засчитал его (верно по смыслу, опечатка) */
-export type Result = { word: Word; success: boolean; given: string; revealed: boolean; overruled?: boolean };
+/**
+ * overruled — ответ сочли неверным, но пользователь засчитал его (верно по смыслу, опечатка);
+ * known — «Знаю»: засчитано без ввода
+ */
+export type Result = { word: Word; success: boolean; given: string; revealed: boolean; overruled?: boolean; known?: boolean };
 
 // v2: «Учитывать тоны» по умолчанию выключено. Из v1 переносится только направление —
 // там тоны были включены по умолчанию и сохранялись сразу при первом открытии

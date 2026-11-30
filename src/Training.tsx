@@ -14,6 +14,9 @@ type Props = {
 
 type Phase = { kind: "ask" } | { kind: "answered"; success: boolean; revealed: boolean };
 
+/** После верного ответа — короткая пауза, чтобы увидеть «Верно!», и дальше само */
+const AUTO_NEXT_MS = 800;
+
 export function Training({ queue, settings, onFinish, onUpdate }: Props) {
   const [index, setIndex] = useState(0);
   const [answer, setAnswer] = useState("");
@@ -40,11 +43,30 @@ export function Training({ queue, settings, onFinish, onUpdate }: Props) {
     else nextRef.current?.focus();
   }, [phase, index, editing]);
 
+  // Верный ответ — пауза и дальше. Таймер живёт, пока экран в этом состоянии:
+  // ушли (Стоп) — отменяется, перезапуск компонента (hot reload) — заводится заново
+  const autoNext = phase.kind === "answered" && phase.success;
+  useEffect(() => {
+    if (!autoNext) return;
+    const t = setTimeout(() => next(), AUTO_NEXT_MS);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- next() из этого же рендера: ответ уже в results
+  }, [phase, index]);
+
   function settle(revealed: boolean) {
     if (phase.kind !== "ask") return;
     const success = !revealed && isCorrect(answer, acceptedOf(current), settings.strictTones);
-    setResults([...results, { word: current, success, given: answer, revealed }]);
+    const list = [...results, { word: current, success, given: answer, revealed }];
+    setResults(list);
     setPhase({ kind: "answered", success, revealed });
+  }
+
+  /** Слово точно знаю — засчитать без ввода и сразу дальше. */
+  function know() {
+    if (phase.kind !== "ask") return;
+    const list = [...results, { word: current, success: true, given: "", revealed: false, known: true }];
+    setResults(list);
+    next(list);
   }
 
   /** Последний ответ — засчитать как верный и сразу дальше. */
@@ -112,7 +134,7 @@ export function Training({ queue, settings, onFinish, onUpdate }: Props) {
         <ToneInput
           ref={inputRef}
           className={phase.kind === "answered" ? (phase.success ? "is-ok" : "is-bad") : ""}
-          value={answer}
+          value={phase.kind === "answered" && phase.success ? "Верно!" : answer}
           onChange={setAnswer}
           onEnter={() => (phase.kind === "ask" ? settle(false) : next())}
           placeholder={foreign ? "Перевод (рус. или англ.)…" : "Слово…"}
@@ -122,15 +144,20 @@ export function Training({ queue, settings, onFinish, onUpdate }: Props) {
           tonesOpen={false}
         />
 
-        {phase.kind === "ask" ? (
+        {/* Верный ответ — только зелёная рамка у поля и сразу дальше: кнопки остаются
+            на месте, но неактивны, чтобы экран не прыгал; в поле — «Верно!» */}
+        {phase.kind === "ask" || phase.success ? (
           <div className="buttons before-answer">
-            <button className="primary" onClick={() => settle(false)} disabled={!answer.trim()}>Проверить</button>
-            <button onClick={() => settle(true)}>Показать ответ</button>
+            {/* Компьютер — «Показать ответ» | «Проверить» | «Знаю»;
+                телефон — «Проверить» во всю ширину, под ним «Показать ответ» | «Знаю» */}
+            <button onClick={() => settle(true)} disabled={phase.kind !== "ask"}>Показать ответ</button>
+            <button className="primary" onClick={() => settle(false)} disabled={phase.kind !== "ask" || !answer.trim()}>Проверить</button>
+            <button onClick={know} disabled={phase.kind !== "ask"} title="Слово точно знаю — засчитать без проверки и перейти к следующему">Знаю</button>
           </div>
         ) : (
           <>
-            <div className={"verdict " + (phase.success ? "ok" : "bad")}>
-              {phase.success ? "Верно!" : phase.revealed ? "Ответ показан — засчитано как ошибка" : "Неверно"}
+            <div className="verdict bad">
+              {phase.revealed ? "Ответ показан — засчитано как ошибка" : "Неверно"}
             </div>
             <div className="answer">
               {expected}
