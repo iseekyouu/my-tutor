@@ -81,6 +81,11 @@ button.speak.failed { opacity: .35; }
 .thai { display: block; font-size: 15px; font-weight: 400; color: var(--muted); }
 .prompt .thai { font-size: 24px; }
 .answer .thai { font-size: 18px; }
+/* Комментарий к слову: произношение на деле, контекст */
+.note { display: block; font-size: 13px; font-style: italic; color: var(--muted); white-space: pre-wrap; }
+.words .note { margin-top: 2px; }
+.answer .note { font-size: 15px; margin-top: 4px; }
+.prompt .note { font-size: 16px; font-weight: 400; margin-top: 6px; }
 button.start { background: var(--accent); color: #fff; border: none; font-size: 18px; padding: 16px; border-radius: var(--radius); font-weight: 600; }
 button.start:hover:not(:disabled) { background: var(--accent); filter: brightness(1.08); }
 
@@ -109,6 +114,11 @@ button.tag:hover:not(:disabled) { background: var(--accent); color: #fff; }
 .tag-filter > span { font-size: 14px; color: var(--muted); margin-right: 2px; }
 .tag-filter button { padding: 4px 12px; font-size: 13px; border-radius: 999px; }
 .tag-filter button.active, .tag-filter button.active:hover { background: var(--accent); color: #fff; border-color: var(--accent); }
+.tag-filter button.excluded, .tag-filter button.excluded:hover { color: var(--bad); border-color: var(--bad); text-decoration: line-through; background: transparent; }
+.tag-mode { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; margin-left: 4px; }
+.tag-filter .tag-mode button { border: none; border-radius: 0; padding: 4px 10px; color: var(--muted); }
+.tag-filter .tag-mode button.on { background: var(--accent-2); color: var(--accent); font-weight: 600; }
+.list-filter { margin: 0 0 10px; }
 .start-tag { font-weight: 400; opacity: .85; }
 .warn { font-size: 14px; color: var(--bad); margin: 8px 0 0; }
 .notice { font-size: 14px; color: var(--ok); margin: 8px 0 0; }
@@ -145,6 +155,28 @@ button.tag:hover:not(:disabled) { background: var(--accent); color: #fff; }
 .words .given { font-size: 13px; color: var(--bad); }
 .words.repeat li { grid-template-columns: 1fr 1fr auto; }
 .item-actions { display: flex; gap: 4px; }
+/* Выбор слов для массовых тегов */
+.words.selecting li { grid-template-columns: auto 1fr 1fr; cursor: pointer; border-radius: 8px; padding-inline: 8px; margin-inline: -8px; }
+.words.selecting li.selected { background: var(--accent-2); }
+.words.selecting input[type="checkbox"], .select-all input { width: 18px; height: 18px; accent-color: var(--accent); }
+.select-all { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); padding: 4px 0 8px; }
+.show-more { display: block; margin: 8px auto 0; }
+.bulk-bar {
+  position: sticky; bottom: 0; z-index: 2;
+  display: flex; flex-direction: column; gap: 8px;
+  margin: 12px -16px -16px; padding: 12px 16px 16px;
+  background: var(--card); border-top: 1px solid var(--line); border-radius: 0 0 var(--radius) var(--radius);
+  box-shadow: 0 -6px 16px rgb(0 0 0 / .06);
+}
+/* Компьютер — три кнопки в ряд; телефон — «Добавить» | «Убрать», под ними «Готово» во всю ширину */
+.bulk-actions button { min-width: 0; }
+@media (max-width: 560px) {
+  .bulk-actions { display: grid; grid-template-columns: 1fr 1fr; }
+  .bulk-actions .bulk-done { grid-column: 1 / -1; }
+}
+.bulk-info { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; font-size: 14px; }
+.bulk-info .link { margin-left: auto; }
+.muted { color: var(--muted); }
 .ok { color: var(--ok); }
 .bad { color: var(--bad); }
 

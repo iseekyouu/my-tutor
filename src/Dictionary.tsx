@@ -11,28 +11,46 @@ type Props = {
   onUpdate: (id: number, item: NewWord) => Promise<Word | null>;
   onDelete: (id: number) => Promise<boolean>;
   onResetScores: (ids: number[]) => Promise<boolean>;
+  /** Добавить/убрать теги у многих слов */
+  onBulkTags: (ids: number[], add: string[], remove: string[]) => Promise<boolean>;
   /** Начать тренировку по этим словам */
   onStart: (list: Word[]) => void;
   settings: Settings;
   onSettings: (s: Settings) => void;
 };
 
-export function Dictionary({ words, onAdd, onUpdate, onDelete, onResetScores, onStart, settings, onSettings }: Props) {
+/** Сколько слов списка показывать сразу и сколько добавляет «Показать ещё» */
+const PAGE = 25;
+
+export function Dictionary({ words, onAdd, onUpdate, onDelete, onResetScores, onBulkTags, onStart, settings, onSettings }: Props) {
   const [word, setWord] = useState("");
   const [tr, setTr] = useState("");
   const [en, setEn] = useState("");
   const [th, setTh] = useState("");
+  const [note, setNote] = useState("");
   const [tags, setTags] = useState<string[]>([]); // остаются после добавления — удобно вводить группу
   const [editId, setEditId] = useState<number | null>(null);
   const [editWord, setEditWord] = useState("");
   const [editTr, setEditTr] = useState("");
   const [editEn, setEditEn] = useState("");
   const [editTh, setEditTh] = useState("");
+  const [editNote, setEditNote] = useState("");
   const [editTags, setEditTags] = useState<string[]>([]);
-  const [tagFilter, setTagFilter] = useState<string[]>([]); // выбранные теги; пусто — все слова
+  // Фильтр по тегам — общий для обучения и списка: включённые теги, исключённые теги,
+  // и как сочетать несколько включённых — любой из них или все сразу
+  const [tagFilter, setTagFilter] = useState<string[]>([]);
+  const [tagExclude, setTagExclude] = useState<string[]>([]);
+  const [tagMode, setTagMode] = useState<"any" | "all">("any");
   const [filter, setFilter] = useState("");
   const [delId, setDelId] = useState<number | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+  // Выбор слов для массовых тегов. Выбор не сбрасывается поиском, фильтром и «Показать ещё»
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [bulkTagList, setBulkTagList] = useState<string[]>([]);
+  const [bulkNotice, setBulkNotice] = useState<string | null>(null);
+  // Сколько показано — для текущего поиска/фильтра; сменили их — снова первые PAGE
+  const [more, setMore] = useState({ key: "", n: PAGE });
   const wordRef = useRef<ToneInputHandle>(null);
   const trRef = useRef<ToneInputHandle>(null);
   const enRef = useRef<ToneInputHandle>(null);
@@ -60,6 +78,7 @@ export function Dictionary({ words, onAdd, onUpdate, onDelete, onResetScores, on
     setEditTr(w.translation);
     setEditEn(w.english);
     setEditTh(w.thai);
+    setEditNote(w.note);
     setEditTags(w.tags);
   }
 
@@ -74,9 +93,47 @@ export function Dictionary({ words, onAdd, onUpdate, onDelete, onResetScores, on
   const recentTags = useMemo(() => [...new Set(words.flatMap((w) => w.tags))], [words]);
   // Выбранный тег мог исчезнуть (последнее слово удалили или переименовали тег)
   const activeTags = tagFilter.filter((t) => tagNames.includes(t));
-  // Слова с любым из выбранных тегов
-  const toTrain = activeTags.length ? words.filter((w) => w.tags.some((t) => activeTags.includes(t))) : words;
-  const toggleTag = (t: string) => setTagFilter(activeTags.includes(t) ? activeTags.filter((x) => x !== t) : [...activeTags, t]);
+  const excludedTags = tagExclude.filter((t) => tagNames.includes(t));
+  const tagFiltered = activeTags.length + excludedTags.length > 0;
+  const q = filter.trim().toLowerCase();
+  const matchesSearch = (w: Word) => !q || [w.word, w.thai, w.translation, w.english, w.note, ...w.tags].some((s) => s.toLowerCase().includes(q));
+  const byTags = (inc: string[], exc: string[], mode: "any" | "all") =>
+    words.filter((w) => {
+      if (exc.some((t) => w.tags.includes(t))) return false;
+      if (!inc.length) return true;
+      return mode === "all" ? inc.every((t) => w.tags.includes(t)) : inc.some((t) => w.tags.includes(t));
+    });
+  const toTrain = byTags(activeTags, excludedTags, tagMode);
+  /**
+   * Меняет фильтр по тегам. В режиме выбора выбор следует за фильтром: слова, которые
+   * появились в списке, отмечаются, пропавшие — снимаются (остальные отметки не трогаются).
+   */
+  function setTags3(inc: string[], exc: string[], mode = tagMode) {
+    if (selecting) {
+      const before = new Set(shown.map((w) => w.id));
+      const after = new Set(byTags(inc, exc, mode).filter(matchesSearch).map((w) => w.id));
+      const n = new Set(selected);
+      for (const id of before) if (!after.has(id)) n.delete(id);
+      for (const id of after) if (!before.has(id)) n.add(id);
+      setSelected(n);
+    }
+    setTagFilter(inc);
+    setTagExclude(exc);
+    setTagMode(mode);
+  }
+  /** Чип тега: нет → включён → исключён → нет */
+  function toggleTag(t: string) {
+    if (activeTags.includes(t)) setTags3(activeTags.filter((x) => x !== t), [...excludedTags, t]);
+    else if (excludedTags.includes(t)) setTags3(activeTags, excludedTags.filter((x) => x !== t));
+    else setTags3([...activeTags, t], excludedTags);
+  }
+  /** Только этот тег (клик по тегу у слова) или вовсе без фильтра */
+  const onlyTag = (t?: string) => setTags3(t ? [t] : [], []);
+  /** Фильтр словами: «урок 1 или дни, без фраз» */
+  const filterText = [
+    activeTags.join(tagMode === "all" ? " и " : " или "),
+    excludedTags.length ? `без ${excludedTags.join(", ")}` : "",
+  ].filter(Boolean).join(", ");
   // Слова с ненулевыми счётчиками — их обнуляет «Сбросить счётчики» (с учётом тега)
   const scored = toTrain.filter((w) => w.ok + w.fail > 0);
   /** Уже существующее слово с таким же написанием (кроме exceptId). */
@@ -98,8 +155,9 @@ export function Dictionary({ words, onAdd, onUpdate, onDelete, onResetScores, on
   async function add() {
     if (!canAdd) return;
     setNotice(null);
-    if ((await onAdd([{ word, thai: th, translation: tr, english: en, tags }])) === null) return;
+    if ((await onAdd([{ word, thai: th, translation: tr, english: en, note, tags }])) === null) return;
     setWord("");
+    setNote("");
     setTr("");
     setEn("");
     setTh("");
@@ -119,10 +177,10 @@ export function Dictionary({ words, onAdd, onUpdate, onDelete, onResetScores, on
     const valid = !!editWord.trim() && !!(editTr.trim() || editEn.trim()) && !findDup(editWord, id);
     if (!valid) return leaving ? close() : undefined;
     const sameTags = orig && orig.tags.join("\n") === editTags.join("\n");
-    if (orig && orig.word === editWord && orig.translation === editTr && orig.english === editEn && orig.thai === editTh && sameTags) return close();
+    if (orig && orig.word === editWord && orig.translation === editTr && orig.english === editEn && orig.thai === editTh && orig.note === editNote && sameTags) return close();
     savingRef.current = true;
     try {
-      if (await onUpdate(id, { word: editWord, thai: editTh, translation: editTr, english: editEn, tags: editTags })) close();
+      if (await onUpdate(id, { word: editWord, thai: editTh, translation: editTr, english: editEn, note: editNote, tags: editTags })) close();
     } finally {
       savingRef.current = false;
     }
@@ -169,6 +227,7 @@ export function Dictionary({ words, onAdd, onUpdate, onDelete, onResetScores, on
             translation: typeof d?.translation === "string" ? d.translation : "",
             english: typeof d?.english === "string" ? d.english : "",
             thai: typeof d?.thai === "string" ? d.thai : "",
+            note: typeof d?.note === "string" ? d.note : "",
             tags: cleanTags(d?.tags),
             ok: Number(d?.ok) || 0,
             fail: Number(d?.fail) || 0,
@@ -182,25 +241,82 @@ export function Dictionary({ words, onAdd, onUpdate, onDelete, onResetScores, on
     if (added !== null) report(incoming.length, added);
   }
 
-  const q = filter.trim().toLowerCase();
-  const shown = q ? toTrain.filter((w) => [w.word, w.thai, w.translation, w.english, ...w.tags].some((s) => s.toLowerCase().includes(q))) : toTrain;
+  const shown = toTrain.filter(matchesSearch);
+  const listKey = [q, tagMode, ...activeTags, "-", ...excludedTags].join("\n");
+  const limit = more.key === listKey ? more.n : PAGE;
+  const visible = shown.slice(0, limit);
+
+  // Выбранные — только существующие слова (выбранное могли удалить)
+  const selectedIds = words.filter((w) => selected.has(w.id)).map((w) => w.id);
+  const shownIds = new Set(shown.map((w) => w.id));
+  const hiddenSelected = selectedIds.filter((id) => !shownIds.has(id)).length;
+  const allShownSelected = shown.length > 0 && shown.every((w) => selected.has(w.id));
+  const toggleSelect = (id: number) =>
+    setSelected((s) => {
+      const n = new Set(s);
+      if (!n.delete(id)) n.add(id);
+      return n;
+    });
+  function toggleAllShown() {
+    const n = new Set(selected);
+    for (const w of shown) {
+      if (allShownSelected) n.delete(w.id);
+      else n.add(w.id);
+    }
+    setSelected(n);
+  }
+  function startSelecting() {
+    setBulkNotice(null);
+    setSelecting(true);
+    // Включён фильтр по тегам — сразу отмечены все найденные слова
+    setSelected(tagFiltered ? new Set(shown.map((w) => w.id)) : new Set());
+  }
+  function stopSelecting() {
+    setSelecting(false);
+    setSelected(new Set());
+    setBulkTagList([]);
+    setBulkNotice(null);
+  }
+  const canBulk = selectedIds.length > 0 && bulkTagList.length > 0;
+  async function applyBulk(mode: "add" | "remove") {
+    if (!canBulk) return;
+    const tagsText = bulkTagList.map((t) => `«${t}»`).join(", ");
+    const had = words.filter((w) => selected.has(w.id) && w.tags.some((t) => bulkTagList.includes(t))).length;
+    const ok = await onBulkTags(selectedIds, mode === "add" ? bulkTagList : [], mode === "remove" ? bulkTagList : []);
+    if (!ok) return;
+    setBulkNotice(mode === "add" ? `Добавлено ${tagsText}, слов: ${selectedIds.length}` : `Убрано ${tagsText}, слов: ${had}`);
+    setBulkTagList([]);
+  }
+
+  // Фильтр по тегам — одни и те же чипы в блоке обучения и над списком (состояние общее)
+  const tagFilterChips = allTags.length > 0 && (
+    <div className="tag-filter" title="Нажатие на тег: включить → исключить → снять. Фильтр действует и на обучение, и на список">
+      <span>Теги:</span>
+      <button className={tagFiltered ? "" : "active"} onClick={() => onlyTag()}>
+        Все · {words.length}
+      </button>
+      {allTags.map(([t, n]) => {
+        const state = activeTags.includes(t) ? "active" : excludedTags.includes(t) ? "excluded" : "";
+        return (
+          <button key={t} className={state} aria-pressed={!!state} title={state === "active" ? "Нажмите — исключить" : state ? "Нажмите — снять" : "Нажмите — включить"} onClick={() => toggleTag(t)}>
+            {state === "active" ? "✓ " : state ? "✕ " : ""}
+            {t} · {n}
+          </button>
+        );
+      })}
+      {activeTags.length > 1 && (
+        <span className="tag-mode" role="group" aria-label="Как сочетать теги">
+          <button className={tagMode === "any" ? "on" : ""} onClick={() => setTags3(activeTags, excludedTags, "any")} title="Слова, у которых есть хотя бы один из тегов">любой</button>
+          <button className={tagMode === "all" ? "on" : ""} onClick={() => setTags3(activeTags, excludedTags, "all")} title="Слова, у которых есть все выбранные теги">все</button>
+        </span>
+      )}
+    </div>
+  );
 
   return (
     <div className="screen">
       <section className="card train-box">
-        {allTags.length > 0 && (
-          <div className="tag-filter" title="Можно выбрать несколько тегов — в обучение попадут слова с любым из них">
-            <span>Теги:</span>
-            <button className={activeTags.length ? "" : "active"} onClick={() => setTagFilter([])}>
-              Все · {words.length}
-            </button>
-            {allTags.map(([t, n]) => (
-              <button key={t} className={activeTags.includes(t) ? "active" : ""} aria-pressed={activeTags.includes(t)} onClick={() => toggleTag(t)}>
-                {t} · {n}
-              </button>
-            ))}
-          </div>
-        )}
+        {tagFilterChips}
         <div className="settings">
           <label title="Что показывается на карточке и что нужно вводить">
             <span>Показывать:</span>
@@ -216,7 +332,7 @@ export function Dictionary({ words, onAdd, onUpdate, onDelete, onResetScores, on
         </div>
         <button className="start" onClick={() => onStart(toTrain)} disabled={!toTrain.length}>
           Начать обучение {toTrain.length ? `(${toTrain.length})` : ""}
-          {activeTags.length > 0 && <span className="start-tag"> · {activeTags.join(", ")}</span>}
+          {tagFiltered && <span className="start-tag"> · {filterText}</span>}
         </button>
       </section>
 
@@ -232,6 +348,7 @@ export function Dictionary({ words, onAdd, onUpdate, onDelete, onResetScores, on
           <div className="translations">
             <ToneInput ref={enRef} value={en} onChange={setEn} placeholder="English" onEnter={() => trRef.current?.focus()} tones={false} />
             <ToneInput ref={trRef} value={tr} onChange={setTr} placeholder="Перевод (рус.)" onEnter={add} tones={false} />
+            <ToneInput value={note} onChange={setNote} placeholder="Комментарий: произношение, контекст" onEnter={add} tones={false} />
             <TagInput value={tags} onChange={setTags} suggestions={tagNames} recent={recentTags} onEnter={add} placeholder="Теги (Enter или запятая)" />
           </div>
           {/* Не disabled, а aria-disabled: иначе Tab перепрыгивает кнопку. tabIndex — для Safari */}
@@ -257,7 +374,7 @@ export function Dictionary({ words, onAdd, onUpdate, onDelete, onResetScores, on
 
       <section className="card">
         <div className="list-head">
-          <h2>Словарь · {activeTags.length ? `${toTrain.length} из ${words.length}` : words.length}</h2>
+          <h2>Словарь · {tagFiltered ? `${toTrain.length} из ${words.length}` : words.length}</h2>
           <div className="list-tools">
             {scored.length > 0 &&
               (confirmReset ? (
@@ -275,19 +392,58 @@ export function Dictionary({ words, onAdd, onUpdate, onDelete, onResetScores, on
               ) : (
                 <button
                   className="link"
-                  title={activeTags.length ? `Обнулить успехи/неудачи у слов с тегами: ${activeTags.join(", ")}` : "Обнулить успехи/неудачи у всех слов"}
+                  title={tagFiltered ? `Обнулить успехи/неудачи у слов по фильтру: ${filterText}` : "Обнулить успехи/неудачи у всех слов"}
                   onClick={() => setConfirmReset(true)}
                 >
                   Сбросить счётчики
+                </button>
+              ))}
+            {words.length > 0 &&
+              (selecting ? (
+                <button className="link" onClick={stopSelecting}>Готово</button>
+              ) : (
+                <button
+                  className="link"
+                  title={tagFiltered ? "Отметить слова (найденные по тегам — сразу отмечены) и добавить или убрать у них тег" : "Отметить слова и добавить или убрать у них тег"}
+                  onClick={startSelecting}
+                >
+                  Выбрать
                 </button>
               ))}
             {words.length > 5 && <input className="search" placeholder="Поиск" value={filter} onChange={(e) => setFilter(e.target.value)} />}
           </div>
         </div>
         {!words.length && <p className="empty">Словарь пуст. Добавьте первые слова выше.</p>}
-        <ul className="words">
-          {shown.map((w) =>
-            editId === w.id ? (
+        {words.length > 0 && <div className="list-filter">{tagFilterChips}</div>}
+        {!selecting && bulkNotice && <p className="notice">{bulkNotice}</p>}
+        {selecting && shown.length > 0 && (
+          <label className="check select-all">
+            <input type="checkbox" checked={allShownSelected} onChange={toggleAllShown} />
+            {q || tagFiltered ? "Все найденные" : "Все слова"} · {shown.length}
+          </label>
+        )}
+        <ul className={"words" + (selecting ? " selecting" : "")}>
+          {visible.map((w) =>
+            selecting ? (
+              <li key={w.id} className={"selectable" + (selected.has(w.id) ? " selected" : "")} onClick={() => toggleSelect(w.id)}>
+                <input type="checkbox" checked={selected.has(w.id)} onChange={() => toggleSelect(w.id)} onClick={(e) => e.stopPropagation()} aria-label={w.word} />
+                <span className="w">
+                  {w.word}
+                  {w.thai && <span className="thai">{w.thai}</span>}
+                </span>
+                <span className="t">
+                  {meaning(w)}
+                  {w.note && <span className="note">{w.note}</span>}
+                  {w.tags.length > 0 && (
+                    <span className="tags">
+                      {w.tags.map((t) => (
+                        <span key={t} className="tag">{t}</span>
+                      ))}
+                    </span>
+                  )}
+                </span>
+              </li>
+            ) : editId === w.id ? (
               <li
                 key={w.id}
                 ref={editRowRef}
@@ -317,6 +473,7 @@ export function Dictionary({ words, onAdd, onUpdate, onDelete, onResetScores, on
                 <div className="translations">
                   <ToneInput value={editEn} onChange={setEditEn} onEnter={saveEdit} placeholder="English" tones={false} />
                   <ToneInput value={editTr} onChange={setEditTr} onEnter={saveEdit} placeholder="Перевод (рус.)" tones={false} />
+                  <ToneInput value={editNote} onChange={setEditNote} onEnter={saveEdit} placeholder="Комментарий: произношение, контекст" tones={false} />
                   <TagInput value={editTags} onChange={setEditTags} suggestions={tagNames} recent={recentTags} onEnter={saveEdit} />
                 </div>
               </li>
@@ -329,6 +486,7 @@ export function Dictionary({ words, onAdd, onUpdate, onDelete, onResetScores, on
                 </span>
                 <span className="t">
                   {meaning(w)}
+                  {w.note && <span className="note">{w.note}</span>}
                   {w.tags.length > 0 && (
                     <span className="tags">
                       {w.tags.map((t) => (
@@ -338,7 +496,7 @@ export function Dictionary({ words, onAdd, onUpdate, onDelete, onResetScores, on
                           title="Показать слова с этим тегом"
                           onClick={(e) => {
                             e.stopPropagation(); // клик по тегу — фильтр, а не правка
-                            setTagFilter([t]);
+                            onlyTag(t);
                           }}
                         >
                           {t}
@@ -362,6 +520,31 @@ export function Dictionary({ words, onAdd, onUpdate, onDelete, onResetScores, on
             ),
           )}
         </ul>
+        {shown.length > limit && (
+          <button className="link show-more" onClick={() => setMore({ key: listKey, n: limit + PAGE })}>
+            Показать ещё · осталось {shown.length - limit}
+          </button>
+        )}
+        {selecting && (
+          <div className="bulk-bar">
+            <div className="bulk-info">
+              Выбрано: <b>{selectedIds.length}</b>
+              {hiddenSelected > 0 && <span className="muted"> ({hiddenSelected} не видно в списке)</span>}
+              {selectedIds.length > 0 && (
+                <button className="link" onClick={() => setSelected(new Set())}>Снять выбор</button>
+              )}
+            </div>
+            <TagInput value={bulkTagList} onChange={setBulkTagList} suggestions={tagNames} recent={recentTags} onEnter={() => applyBulk("add")} placeholder="Тег (Enter или запятая)" />
+            {/* aria-disabled, а не disabled: тег, набранный без Enter, дописывается при уходе из поля —
+                к моменту клика он уже в списке */}
+            <div className="buttons bulk-actions">
+              <button className="primary" aria-disabled={!canBulk} onClick={() => applyBulk("add")}>Добавить тег</button>
+              <button aria-disabled={!canBulk} onClick={() => applyBulk("remove")}>Убрать тег</button>
+              <button className="bulk-done" onClick={stopSelecting}>Готово</button>
+            </div>
+            {bulkNotice && <p className="notice">{bulkNotice}</p>}
+          </div>
+        )}
       </section>
     </div>
   );

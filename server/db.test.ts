@@ -192,6 +192,39 @@ describe("таблица тегов", () => {
   });
 });
 
+describe("комментарий", () => {
+  test("сохраняется; правка без него его не стирает", () => {
+    const db = openDb(":memory:");
+    const [a] = db.add([{ word: "kâo", translation: "рис", note: " на деле звучит «као», в ресторане " }]);
+    expect(a.note).toBe("на деле звучит «као», в ресторане");
+    expect(db.update(a.id, { word: "kâo", translation: "рис, еда" })!.note).toBe("на деле звучит «као», в ресторане");
+    expect(db.update(a.id, { word: "kâo", translation: "рис", note: "" })!.note).toBe("");
+    db.close();
+  });
+});
+
+describe("теги массово", () => {
+  test("добавляются и убираются у выбранных слов", () => {
+    const db = openDb(":memory:");
+    const [a, b, c] = db.add([
+      { word: "wan jan", translation: "понедельник", tags: ["урок 1"] },
+      { word: "wan ang-kaan", translation: "вторник" },
+      { word: "naam", translation: "вода", tags: ["урок 1"] },
+    ]);
+    let list = db.bulkTags([a.id, b.id, 999], ["Days", "days"], []);
+    const tagsOf = (id: number) => list.find((w) => w.id === id)!.tags;
+    expect(tagsOf(a.id)).toEqual(["урок 1", "days"]);
+    expect(tagsOf(b.id)).toEqual(["days"]);
+    expect(tagsOf(c.id)).toEqual(["урок 1"]);
+    list = db.bulkTags([a.id, c.id], [], ["урок 1"]);
+    expect(tagsOf(a.id)).toEqual(["days"]);
+    expect(tagsOf(c.id)).toEqual([]);
+    // тег «урок 1» больше ни у кого — исчез из таблицы
+    expect(list.flatMap((w) => w.tags)).not.toContain("урок 1");
+    db.close();
+  });
+});
+
 describe("счётчики", () => {
   test("старая база: ok/fail из колонок words переносятся в таблицу scores", () => {
     const { Database } = require("bun:sqlite");

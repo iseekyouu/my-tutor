@@ -129,6 +129,8 @@ export function Training({ queue, settings, onFinish, onUpdate }: Props) {
           {prompt}
           {foreign && <SpeakButton id={current.id} onThai={fillThai} />}
           {foreign && current.thai && <div className="thai">{current.thai}</div>}
+          {/* перевод → слово: комментарий (контекст) помогает понять, какое слово нужно */}
+          {!foreign && current.note && <div className="note">{current.note}</div>}
         </div>
 
         <ToneInput
@@ -163,6 +165,7 @@ export function Training({ queue, settings, onFinish, onUpdate }: Props) {
               {expected}
               {!foreign && <SpeakButton id={current.id} onThai={fillThai} />}
               {!foreign && current.thai && <div className="thai">{current.thai}</div>}
+              {foreign && current.note && <div className="note">{current.note}</div>}
             </div>
             {editing ? (
               <WordEditor word={current} focusWord={!foreign} onSave={saveEdit} onCancel={() => setEditing(false)} />
@@ -204,6 +207,7 @@ function WordEditor({ word, focusWord, onSave, onCancel }: EditorProps) {
   const [th, setTh] = useState(word.thai);
   const [en, setEn] = useState(word.english);
   const [tr, setTr] = useState(word.translation);
+  const [nt, setNt] = useState(word.note);
   const [saving, setSaving] = useState(false);
   const valid = !!w.trim() && !!(en.trim() || tr.trim());
 
@@ -211,7 +215,7 @@ function WordEditor({ word, focusWord, onSave, onCancel }: EditorProps) {
     if (!valid || saving) return;
     setSaving(true);
     // Теги не передаём — они не меняются
-    const ok = await onSave({ word: w, thai: th, english: en, translation: tr });
+    const ok = await onSave({ word: w, thai: th, english: en, translation: tr, note: nt });
     if (!ok) setSaving(false);
   }
 
@@ -223,6 +227,7 @@ function WordEditor({ word, focusWord, onSave, onCancel }: EditorProps) {
       </ThaiFillButton>
       <ToneInput value={en} onChange={setEn} onEnter={save} placeholder="English (варианты через запятую)" tones={false} autoFocus={!focusWord} />
       <ToneInput value={tr} onChange={setTr} onEnter={save} placeholder="Перевод (рус., варианты через запятую)" tones={false} />
+      <ToneInput value={nt} onChange={setNt} onEnter={save} placeholder="Комментарий: произношение, контекст" tones={false} />
       <div className="buttons">
         <button className="primary" onClick={save} disabled={!valid || saving}>Сохранить ↵</button>
         <button onClick={onCancel}>Отмена</button>

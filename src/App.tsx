@@ -56,6 +56,7 @@ export default function App() {
     return saved as Word | null;
   };
   const resetScores = (ids: number[]) => call(() => api.resetScores(ids), setWords);
+  const bulkTags = (ids: number[], add: string[], remove: string[]) => call(() => api.bulkTags(ids, add, remove), setWords);
   const remove = (id: number) => call(() => api.remove(id), () => setWords((ws) => ws.filter((w) => w.id !== id)));
 
   function start(list: Word[]) {
@@ -84,7 +85,7 @@ export default function App() {
       )}
 
       {screen.kind === "loading" && !error && <p className="empty">Загрузка…</p>}
-      {screen.kind === "dict" && <Dictionary words={words} onAdd={add} onUpdate={update} onDelete={remove} onResetScores={resetScores} onStart={start} settings={settings} onSettings={setSettings} />}
+      {screen.kind === "dict" && <Dictionary words={words} onAdd={add} onUpdate={update} onDelete={remove} onResetScores={resetScores} onBulkTags={bulkTags} onStart={start} settings={settings} onSettings={setSettings} />}
       {screen.kind === "train" && (
         <Training
           key={screen.key}

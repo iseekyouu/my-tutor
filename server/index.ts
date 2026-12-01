@@ -31,6 +31,7 @@ const isNewWord = (v: any): v is NewWord =>
   isOptText(v.translation) &&
   isOptText(v.english) &&
   isOptText(v.thai) &&
+  isOptText(v.note) &&
   isOptTags(v.tags) &&
   (isText(v.translation) || isText(v.english));
 
@@ -109,6 +110,19 @@ const server = Bun.serve({
         return row ? json(row) : error("Слово не найдено", 404);
       },
       DELETE: (req) => (db.remove(Number(req.params.id)) ? json({ ok: true }) : error("Слово не найдено", 404)),
+      OPTIONS: () => new Response(null, { headers: cors }),
+    },
+
+    // Теги массово: { ids: number[], add?: string[], remove?: string[] } → обновлённый словарь
+    "/api/words/tags": {
+      POST: async (req) => {
+        const data = await body(req);
+        const ids = data?.ids;
+        const strings = (v: unknown) => v === undefined || (Array.isArray(v) && v.every((s) => typeof s === "string"));
+        if (!Array.isArray(ids) || !ids.every(Number.isInteger) || !strings(data?.add) || !strings(data?.remove))
+          return error("Ожидается { ids: number[], add?: string[], remove?: string[] }");
+        return json(db.bulkTags(ids, data.add ?? [], data.remove ?? []));
+      },
       OPTIONS: () => new Response(null, { headers: cors }),
     },
 

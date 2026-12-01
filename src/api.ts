@@ -30,6 +30,9 @@ export const api = {
   add: (words: NewWord[]) => request<Word[]>("/api/words", { method: "POST", body: JSON.stringify(words) }),
   update: (id: number, w: NewWord) => request<Word>(`/api/words/${id}`, { method: "PUT", body: JSON.stringify(w) }),
   remove: (id: number) => request<{ ok: true }>(`/api/words/${id}`, { method: "DELETE" }),
+  /** Добавить и/или убрать теги у многих слов сразу */
+  bulkTags: (ids: number[], add: string[], remove: string[]) =>
+    request<Word[]>("/api/words/tags", { method: "POST", body: JSON.stringify({ ids, add, remove }) }),
   resetScores: (ids: number[]) => request<Word[]>("/api/reset", { method: "POST", body: JSON.stringify({ ids }) }),
   /** Тайское написание по транслитерации и переводу (Gemini) */
   suggestThai: (w: { word: string; english: string; translation: string }) =>

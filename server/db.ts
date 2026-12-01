@@ -7,13 +7,14 @@ export type WordRow = {
   translation: string; // русский перевод ("" — нет)
   english: string; // английский перевод ("" — нет)
   thai: string; // тайское написание ("" — нет), по нему озвучка
+  note: string; // комментарий: как произносится на деле, где употребляется ("" — нет)
   tags: string[];
   ok: number;
   fail: number;
   created_at: string;
 };
 
-export type NewWord = { word: string; translation?: string; english?: string; thai?: string; tags?: string[]; ok?: number; fail?: number };
+export type NewWord = { word: string; translation?: string; english?: string; thai?: string; note?: string; tags?: string[]; ok?: number; fail?: number };
 // Запросы слов собирают теги слова в JSON-массив
 type RawRow = Omit<WordRow, "tags"> & { tags: string };
 export type ResultInput = { id: number; success: boolean };
@@ -51,12 +52,20 @@ export function openDb(path: string) {
   const cols = db.query<{ name: string }, []>("PRAGMA table_info(words)").all();
   if (!cols.some((c) => c.name === "english")) db.run("ALTER TABLE words ADD COLUMN english TEXT NOT NULL DEFAULT ''");
   if (!cols.some((c) => c.name === "thai")) db.run("ALTER TABLE words ADD COLUMN thai TEXT NOT NULL DEFAULT ''");
+  if (!cols.some((c) => c.name === "note")) db.run("ALTER TABLE words ADD COLUMN note TEXT NOT NULL DEFAULT ''");
 
   const t = {
     clear: db.query<null, { word: number }>("DELETE FROM word_tags WHERE word_id = $word"),
     tag: db.query<null, { name: string }>("INSERT OR IGNORE INTO tags (name) VALUES ($name)"),
     link: db.query<null, { word: number; name: string }>(
       "INSERT OR IGNORE INTO word_tags (word_id, tag_id) SELECT $word, id FROM tags WHERE name = $name",
+    ),
+    // Массово: только существующим словам
+    linkIfWord: db.query<null, { word: number; name: string }>(
+      "INSERT OR IGNORE INTO word_tags (word_id, tag_id) SELECT w.id, t.id FROM words w, tags t WHERE w.id = $word AND t.name = $name",
+    ),
+    unlink: db.query<null, { word: number; name: string }>(
+      "DELETE FROM word_tags WHERE word_id = $word AND tag_id = (SELECT id FROM tags WHERE name = $name)",
     ),
     // Тег, которого не осталось ни у одного слова, исчезает
     prune: db.query<null, []>("DELETE FROM tags WHERE id NOT IN (SELECT tag_id FROM word_tags)"),
@@ -115,12 +124,12 @@ export function openDb(path: string) {
   const q = {
     all: db.query<RawRow, []>(`${SELECT} ORDER BY w.id DESC`),
     get: db.query<RawRow, { id: number }>(`${SELECT} WHERE w.id = $id`),
-    insert: db.query<{ id: number }, { word: string; translation: string; english: string; thai: string }>(
-      "INSERT INTO words (word, translation, english, thai) VALUES ($word, $translation, $english, $thai) RETURNING id",
+    insert: db.query<{ id: number }, { word: string; translation: string; english: string; thai: string; note: string }>(
+      "INSERT INTO words (word, translation, english, thai, note) VALUES ($word, $translation, $english, $thai, $note) RETURNING id",
     ),
-    // thai = null — оставить как есть (клиент его не прислал)
-    update: db.query<{ id: number }, { id: number; word: string; translation: string; english: string; thai: string | null }>(
-      "UPDATE words SET word = $word, translation = $translation, english = $english, thai = COALESCE($thai, thai) WHERE id = $id RETURNING id",
+    // thai / note = null — оставить как есть (клиент их не прислал)
+    update: db.query<{ id: number }, { id: number; word: string; translation: string; english: string; thai: string | null; note: string | null }>(
+      "UPDATE words SET word = $word, translation = $translation, english = $english, thai = COALESCE($thai, thai), note = COALESCE($note, note) WHERE id = $id RETURNING id",
     ),
     remove: db.query<null, { id: number }>("DELETE FROM words WHERE id = $id"),
     reset: db.query<null, { id: number }>("DELETE FROM scores WHERE word_id = $id"),
@@ -158,6 +167,7 @@ export function openDb(path: string) {
           translation: clean(w.translation),
           english: clean(w.english),
           thai: clean(w.thai),
+          note: clean(w.note),
         })!;
         setTags(id, w.tags ?? []);
         // Импорт из файла приносит счётчики с собой
@@ -177,6 +187,7 @@ export function openDb(path: string) {
         translation: clean(w.translation),
         english: clean(w.english),
         thai: w.thai === undefined ? null : clean(w.thai),
+        note: w.note === undefined ? null : clean(w.note),
       });
       if (!done) return null;
       if (w.tags !== undefined) {
@@ -190,6 +201,19 @@ export function openDb(path: string) {
       const removed = q.remove.run({ id }).changes > 0;
       if (removed) t.prune.run();
       return removed;
+    }),
+
+    /** Массово добавляет и/или убирает теги у слов; возвращает весь словарь. */
+    bulkTags: db.transaction((ids: number[], add: string[], remove: string[]) => {
+      const plus = cleanTags(add);
+      const minus = cleanTags(remove);
+      for (const name of plus) t.tag.run({ name });
+      for (const word of ids) {
+        for (const name of plus) t.linkIfWord.run({ word, name });
+        for (const name of minus) t.unlink.run({ word, name });
+      }
+      t.prune.run();
+      return list();
     }),
 
     /** Обнуляет счётчики успехов/неудач у этих слов; возвращает весь словарь. */

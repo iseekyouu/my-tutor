@@ -4,12 +4,13 @@ export type Word = {
   translation: string; // русский перевод ("" — нет)
   english: string; // английский перевод ("" — нет)
   thai: string; // тайское написание ("" — нет), по нему озвучка
+  note: string; // комментарий: как произносится на деле, где употребляется ("" — нет)
   tags: string[]; // теги-группы, в нижнем регистре
   ok: number; // всего успехов
   fail: number; // всего неудач
 };
 
-export type NewWord = { word: string; translation?: string; english?: string; thai?: string; tags?: string[]; ok?: number; fail?: number };
+export type NewWord = { word: string; translation?: string; english?: string; thai?: string; note?: string; tags?: string[]; ok?: number; fail?: number };
 
 export type Direction = "foreign" | "native"; // что показываем
 export type Settings = { direction: Direction; strictTones: boolean };
