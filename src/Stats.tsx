@@ -37,7 +37,7 @@ export function Stats({ results, total, settings, onRepeat, onBack }: Props) {
               <li key={i}>
                 <span className="w">{promptOf(r.word)}</span>
                 <span className="t">{expectedOf(r.word)}</span>
-                <span className="given">{r.revealed ? "подсмотрено" : <s>{r.given}</s>}</span>
+                <span className="given">{r.revealed ? "подсмотрено" : <>✗ <s>{r.given}</s></>}</span>
               </li>
             ))}
           </ul>

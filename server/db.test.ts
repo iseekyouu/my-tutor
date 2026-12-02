@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { openDb } from "./db";
 import { isCorrect, parseBulk } from "../src/lib";
 
@@ -302,5 +302,41 @@ describe("замена базы при запуске (deploy --with-db)", () =>
     expect(fs.existsSync(`${path}.import-bad`)).toBe(true);
     expect(openDb(path).list()[0].word).toBe("старое");
     fs.rmSync(dir, { recursive: true, force: true });
+  });
+});
+
+describe("звуки на диске", () => {
+  const dir = require("fs").mkdtempSync(require("path").join(require("os").tmpdir(), "tts-"));
+  const realFetch = globalThis.fetch;
+  let calls = 0;
+  beforeEach(() => {
+    process.env.TTS_DIR = dir;
+    calls = 0;
+    globalThis.fetch = (async () => {
+      calls++;
+      return new Response(new Uint8Array([1, 2, 3]));
+    }) as unknown as typeof fetch;
+  });
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+    delete process.env.TTS_DIR;
+  });
+  afterAll(() => require("fs").rmSync(dir, { recursive: true, force: true }));
+
+  test("скачанный звук сохраняется файлом и после перезапуска берётся с диска", async () => {
+    const { speech, audioPath, forgetAudioMemory } = await import("./tts");
+    expect(await speech(" ร้อน ")).toEqual(new Uint8Array([1, 2, 3]));
+    expect(calls).toBe(1);
+    expect(await Bun.file(audioPath("ร้อน")).exists()).toBe(true);
+    forgetAudioMemory(); // как после перезапуска сервера
+    expect(await speech("ร้อน")).toEqual(new Uint8Array([1, 2, 3]));
+    expect(calls).toBe(1); // в Google второй раз не ходили
+  });
+
+  test("другое тайское написание — другой файл", async () => {
+    const { speech, audioPath } = await import("./tts");
+    expect(audioPath("น้ำ")).not.toBe(audioPath("น้ำร้อน"));
+    await speech("น้ำร้อน");
+    expect(calls).toBe(1);
   });
 });

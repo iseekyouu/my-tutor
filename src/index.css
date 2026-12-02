@@ -61,7 +61,16 @@ button.icon { border: none; background: none; padding: 6px 8px; color: var(--mut
 button.speak { padding: 2px 6px; margin-left: 4px; font-size: 0.8em; vertical-align: middle; color: var(--accent); opacity: .8; line-height: 1; }
 button.speak:hover { opacity: 1; }
 button.speak.failed { opacity: .35; }
-.prompt button.speak { font-size: 24px; }
+.prompt button.speak { font-size: .6em; }
+/* Сенсорный экран: значок крупнее, область касания 44×44 — невидимыми отступами,
+   отрицательные поля не дают строке вырасти */
+@media (pointer: coarse) {
+  button.speak {
+    font-size: 1.05em; min-width: 44px; min-height: 44px; padding: 0; margin: -12px -8px -12px 4px;
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .prompt button.speak { font-size: .8em; }
+}
 /* Кнопка-искра — часть поля: внутри справа, на всю высоту, за разделителем */
 .thai-field { display: flex; flex-direction: column; gap: 4px; }
 .thai-box { position: relative; }
@@ -79,7 +88,7 @@ button.speak.failed { opacity: .35; }
 .field-btn:focus-visible { outline-offset: -2px; }
 .thai-field .fill-error { margin: 0; }
 .thai { display: block; font-size: 15px; font-weight: 400; color: var(--muted); }
-.prompt .thai { font-size: 24px; }
+.prompt .thai { font-size: .6em; }
 .answer .thai { font-size: 18px; }
 /* Комментарий к слову: произношение на деле, контекст */
 .note { display: block; font-size: 13px; font-style: italic; color: var(--muted); white-space: pre-wrap; }
@@ -153,7 +162,10 @@ button.tag:hover:not(:disabled) { background: var(--accent); color: #fff; }
 .words .t { color: var(--muted); overflow-wrap: anywhere; }
 .words .score { font-size: 13px; color: var(--muted); }
 .words .given { font-size: 13px; color: var(--bad); }
-.words.repeat li { grid-template-columns: 1fr 1fr auto; }
+/* «Надо повторить» — строками: вопрос, правильный ответ (главное), свой ответ */
+.words.repeat li { display: flex; flex-direction: column; align-items: stretch; gap: 2px; padding: 10px 0; }
+.words.repeat .w { font-size: 16px; overflow-wrap: break-word; }
+.words.repeat .t { font-size: 20px; color: var(--text); overflow-wrap: break-word; }
 .item-actions { display: flex; gap: 4px; }
 /* Выбор слов для массовых тегов */
 .words.selecting li { grid-template-columns: auto 1fr 1fr; cursor: pointer; border-radius: 8px; padding-inline: 8px; margin-inline: -8px; }
@@ -186,11 +198,19 @@ button.tag:hover:not(:disabled) { background: var(--accent); color: #fff; }
 .bar { height: 4px; background: var(--line); border-radius: 2px; overflow: hidden; margin-top: -8px; }
 .bar div { height: 100%; background: var(--accent); transition: width .2s; }
 .prompt-card { display: flex; flex-direction: column; gap: 14px; padding: 28px 20px; }
-.prompt { font-size: 40px; text-align: center; font-weight: 500; padding: 12px 0 8px; overflow-wrap: anywhere; line-height: 1.5; }
+/* Зона вопроса — фиксированной высоты, чтобы кнопки не уезжали; длинный текст
+   уменьшает шрифт (useFitText), а если и на минимальном не влез — прокрутка */
+.prompt {
+  font-size: 40px; text-align: center; font-weight: 500; overflow-wrap: anywhere; line-height: 1.3;
+  height: 200px; overflow-y: auto; display: flex; flex-direction: column;
+}
+.prompt > :first-child { margin-top: auto; }
+.prompt > :last-child { margin-bottom: auto; }
 .prompt-card .tone-row input { font-size: 20px; text-align: center; }
 .buttons { display: flex; gap: 8px; flex-wrap: wrap; }
 .buttons button { flex: 1; min-width: 140px; }
 .verdict { text-align: center; font-weight: 600; }
+.verdict .given { font-weight: 400; overflow-wrap: anywhere; }
 .answer { text-align: center; font-size: 24px; }
 .word-editor { display: flex; flex-direction: column; gap: 8px; }
 /* После ответа. Компьютер — один ряд: «Засчитать» | «Дальше» (по центру) | «Изменить» */

@@ -1,7 +1,11 @@
-// Озвучка слова голосом Google в реальном времени — на диск ничего не пишется.
+// Озвучка слова голосом Google. Готовый mp3 сохраняется файлом (папка tts рядом с базой)
+// и дальше отдаётся с диска — после перезапуска и деплоя в Google заново не ходим.
 // Google читает только тайские буквы, а слова в словаре записаны латиницей,
 // поэтому озвучиваем поле «тайское написание», а если оно пустое — тайский текст
 // от Gemini (по транслитерации и значению), запасной вариант — Google Translate.
+import { createHash } from "node:crypto";
+import { mkdirSync, renameSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { suggestThai } from "./gemini";
 
 const THAI = /[\u0E00-\u0E7F]/; // тайский блок Unicode
@@ -61,27 +65,65 @@ async function googleTranslate(w: SpeakSource): Promise<string | null> {
   return th || null;
 }
 
-// Готовые mp3 — в памяти до перезапуска (на диск не пишутся). Нужно и для скорости, и для
-// плеера Safari/WebKit: он качает звук кусками в нескольких запросах, а Google на каждый
-// запрос отдаёт чуть другой файл — куски разных файлов не склеиваются.
+// Свежие mp3 — ещё и в памяти. Нужно и для скорости, и для плеера Safari/WebKit: он качает
+// звук кусками в нескольких запросах, и все куски должны быть из одного файла.
 const audioCache = new Map<string, Uint8Array<ArrayBuffer>>();
-const AUDIO_CACHE_MAX = 300; // ~15 КБ на слово → до ~5 МБ
+const AUDIO_CACHE_MAX = 300; // ~8–25 КБ на слово → до ~5 МБ
 
-/** mp3 с тайской речью (Google ограничивает длину ~200 символов). */
+/**
+ * Папка со звуками: рядом с базой (на сервере /data/tts — на том же томе, переживает деплой
+ * и замену базы). Файл называется по хэшу тайского текста: правка тайского написания даёт
+ * новый файл, одинаковый текст у разных слов — один файл. В базе связь не хранится.
+ */
+const audioDir = () => process.env.TTS_DIR ?? join(dirname(resolve(process.env.DB_PATH ?? "data.db")), "tts");
+export const audioPath = (text: string) => join(audioDir(), createHash("sha256").update(text).digest("hex") + ".mp3");
+
+/** mp3 с тайской речью (Google ограничивает длину ~200 символов): память → файл → Google. */
 export async function speech(thai: string): Promise<Uint8Array<ArrayBuffer> | null> {
-  const text = thai.slice(0, 200);
+  const text = thai.trim().normalize("NFC").slice(0, 200);
+  if (!text) return null;
   const cached = audioCache.get(text);
   if (cached) {
     audioCache.delete(text); // свежее — в конец очереди
     audioCache.set(text, cached);
     return cached;
   }
+  const mp3 = (await readSaved(text)) ?? (await download(text));
+  if (!mp3) return null;
+  if (audioCache.size >= AUDIO_CACHE_MAX) audioCache.delete(audioCache.keys().next().value!);
+  audioCache.set(text, mp3);
+  return mp3;
+}
+
+async function readSaved(text: string): Promise<Uint8Array<ArrayBuffer> | null> {
+  const file = Bun.file(audioPath(text));
+  try {
+    if (!(await file.exists())) return null;
+    const mp3 = await file.bytes();
+    return mp3.length ? mp3 : null;
+  } catch {
+    return null;
+  }
+}
+
+async function download(text: string): Promise<Uint8Array<ArrayBuffer> | null> {
   const url = `https://translate.google.com/translate_tts?ie=UTF-8&tl=th&client=tw-ob&q=${encodeURIComponent(text)}`;
   const res = await fetch(url, { headers: UA });
   if (!res.ok) return null;
   const mp3 = new Uint8Array(await res.arrayBuffer());
   if (!mp3.length) return null;
-  if (audioCache.size >= AUDIO_CACHE_MAX) audioCache.delete(audioCache.keys().next().value!);
-  audioCache.set(text, mp3);
+  // Сохранить на диск; не вышло (нет места, нет прав) — звук всё равно отдаём
+  try {
+    const path = audioPath(text);
+    mkdirSync(dirname(path), { recursive: true });
+    const tmp = `${path}.${process.pid}.tmp`; // через временный файл — недописанный mp3 не останется
+    await Bun.write(tmp, mp3);
+    renameSync(tmp, path);
+  } catch (e) {
+    console.warn("Не удалось сохранить звук:", e);
+  }
   return mp3;
 }
+
+/** Для тестов: забыть звуки в памяти (файлы остаются). */
+export const forgetAudioMemory = () => audioCache.clear();

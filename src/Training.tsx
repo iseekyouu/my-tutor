@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { SpeakButton } from "./SpeakButton";
 import { ThaiFillButton } from "./ThaiFillButton";
 import { ToneInput, type ToneInputHandle } from "./ToneInput";
@@ -16,6 +16,41 @@ type Phase = { kind: "ask" } | { kind: "answered"; success: boolean; revealed: b
 
 /** После верного ответа — короткая пауза, чтобы увидеть «Верно!», и дальше само */
 const AUTO_NEXT_MS = 800;
+/** После закрытия правки кнопки под пальцем не реагируют: экран сдвигается, и повторное
+    касание «Сохранить» могло попасть в «Дальше» */
+const AFTER_EDIT_LOCK_MS = 500;
+
+/** Шрифт вопроса: крупный, а длинный текст уменьшается, пока не влезет в зону фиксированной высоты */
+const PROMPT_MAX_PX = 40;
+const PROMPT_MIN_PX = 16;
+
+function useFitText(deps: unknown[]) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const box = ref.current;
+    if (!box) return;
+    const fit = () => {
+      let size = PROMPT_MAX_PX;
+      box.style.fontSize = `${size}px`;
+      while (size > PROMPT_MIN_PX && box.scrollHeight > box.clientHeight) {
+        size -= 2;
+        box.style.fontSize = `${size}px`;
+      }
+    };
+    fit();
+    // Поворот экрана, смена ширины окна
+    let width = box.clientWidth;
+    const ro = new ResizeObserver(() => {
+      if (box.clientWidth === width) return;
+      width = box.clientWidth;
+      fit();
+    });
+    ro.observe(box);
+    return () => ro.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- пересчёт при смене текста
+  }, deps);
+  return ref;
+}
 
 export function Training({ queue, settings, onFinish, onUpdate }: Props) {
   const [index, setIndex] = useState(0);
@@ -23,10 +58,23 @@ export function Training({ queue, settings, onFinish, onUpdate }: Props) {
   const [phase, setPhase] = useState<Phase>({ kind: "ask" });
   const [results, setResults] = useState<Result[]>([]);
   const [editing, setEditing] = useState(false);
+  // Перевод → слово, ответ неверный: правильное слово можно перепечатать — для запоминания, на счёт не влияет
+  const [retype, setRetype] = useState("");
+  const [retypeCheck, setRetypeCheck] = useState<"" | "ok" | "bad">("");
   // Слова, исправленные во время теста (очередь — снимок словаря на момент старта)
   const [edited, setEdited] = useState<Record<number, Word>>({});
   const inputRef = useRef<ToneInputHandle>(null);
   const nextRef = useRef<HTMLButtonElement>(null);
+  const lockedUntil = useRef(0);
+  const closeEditor = () => {
+    setEditing(false);
+    lockedUntil.current = Date.now() + AFTER_EDIT_LOCK_MS;
+  };
+  /** Нажатие кнопки после ответа; сразу после закрытия правки — игнорируется */
+  const guard = (fn: () => void) => () => {
+    if (Date.now() < lockedUntil.current) return;
+    fn();
+  };
 
   const current = edited[queue[index].id] ?? queue[index];
   const foreign = settings.direction === "foreign";
@@ -36,22 +84,32 @@ export function Training({ queue, settings, onFinish, onUpdate }: Props) {
   // показываем перевод — слово можно написать и транслитерацией, и тайскими буквами
   const acceptedOf = (w: Word) => (foreign ? [w.translation, w.english] : [w.word, w.thai]);
   const okCount = results.filter((r) => r.success).length;
+  const promptRef = useFitText([prompt, foreign, current.thai, current.note]);
+  const retyping = !foreign && phase.kind === "answered" && !phase.success;
 
   useEffect(() => {
     if (editing) return;
-    if (phase.kind === "ask") inputRef.current?.focus();
+    if (phase.kind === "ask" || retyping) inputRef.current?.focus();
     else nextRef.current?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- retyping выводится из phase
   }, [phase, index, editing]);
 
   // Верный ответ — пауза и дальше. Таймер живёт, пока экран в этом состоянии:
   // ушли (Стоп) — отменяется, перезапуск компонента (hot reload) — заводится заново
-  const autoNext = phase.kind === "answered" && phase.success;
+  const autoNext = phase.kind === "answered" && (phase.success || retypeCheck === "ok");
   useEffect(() => {
     if (!autoNext) return;
     const t = setTimeout(() => next(), AUTO_NEXT_MS);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- next() из этого же рендера: ответ уже в results
-  }, [phase, index]);
+  }, [phase, index, retypeCheck]);
+
+  /** Enter в поле после неверного ответа: пусто — дальше, иначе проверить перепечатанное слово. */
+  function checkRetype() {
+    if (retypeCheck === "ok") return;
+    if (!retype.trim()) return next();
+    setRetypeCheck(isCorrect(retype, acceptedOf(current), settings.strictTones) ? "ok" : "bad");
+  }
 
   function settle(revealed: boolean) {
     if (phase.kind !== "ask") return;
@@ -88,7 +146,7 @@ export function Training({ queue, settings, onFinish, onUpdate }: Props) {
     if (!row) return false;
     setEdited((e) => ({ ...e, [row.id]: row }));
     const list = results.map((r) => (r.word.id === row.id ? { ...r, word: row } : r));
-    setEditing(false);
+    closeEditor();
     const wasWrong = phase.kind === "answered" && !phase.success && !phase.revealed;
     if (wasWrong && isCorrect(answer, acceptedOf(row), settings.strictTones)) acceptLast(list);
     else setResults(list);
@@ -108,6 +166,8 @@ export function Training({ queue, settings, onFinish, onUpdate }: Props) {
     if (index + 1 >= queue.length) return onFinish(final);
     setIndex(index + 1);
     setAnswer("");
+    setRetype("");
+    setRetypeCheck("");
     setPhase({ kind: "ask" });
   }
 
@@ -125,26 +185,46 @@ export function Training({ queue, settings, onFinish, onUpdate }: Props) {
       <div className="bar"><div style={{ width: `${(results.length / queue.length) * 100}%` }} /></div>
 
       <section className="card prompt-card">
-        <div className="prompt">
-          {prompt}
-          {foreign && <SpeakButton id={current.id} onThai={fillThai} />}
+        <div className="prompt" ref={promptRef}>
+          <div>
+            {prompt}
+            {foreign && <SpeakButton id={current.id} onThai={fillThai} />}
+          </div>
           {foreign && current.thai && <div className="thai">{current.thai}</div>}
           {/* перевод → слово: комментарий (контекст) помогает понять, какое слово нужно */}
           {!foreign && current.note && <div className="note">{current.note}</div>}
         </div>
 
-        <ToneInput
-          ref={inputRef}
-          className={phase.kind === "answered" ? (phase.success ? "is-ok" : "is-bad") : ""}
-          value={phase.kind === "answered" && phase.success ? "Верно!" : answer}
-          onChange={setAnswer}
-          onEnter={() => (phase.kind === "ask" ? settle(false) : next())}
-          placeholder={foreign ? "Перевод (рус. или англ.)…" : "Слово…"}
-          disabled={phase.kind !== "ask"}
-          // Тоны нужны, только когда вводишь слово и они проверяются; таблица — по кнопке «тон»
-          tones={!foreign && settings.strictTones}
-          tonesOpen={false}
-        />
+        {retyping ? (
+          // Неверно (перевод → слово): поле снова открыто — перепечатать правильное слово по желанию
+          <ToneInput
+            ref={inputRef}
+            className={retypeCheck === "ok" ? "is-ok" : retypeCheck === "bad" ? "is-bad" : ""}
+            value={retype}
+            onChange={(v) => {
+              setRetype(v);
+              setRetypeCheck("");
+            }}
+            onEnter={checkRetype}
+            placeholder="Напишите правильно…"
+            disabled={retypeCheck === "ok"}
+            tones={settings.strictTones}
+            tonesOpen={false}
+          />
+        ) : (
+          <ToneInput
+            ref={inputRef}
+            className={phase.kind === "answered" ? (phase.success ? "is-ok" : "is-bad") : ""}
+            value={phase.kind === "answered" && phase.success ? "Верно!" : answer}
+            onChange={setAnswer}
+            onEnter={() => (phase.kind === "ask" ? settle(false) : next())}
+            placeholder={foreign ? "Перевод (рус. или англ.)…" : "Слово…"}
+            disabled={phase.kind !== "ask"}
+            // Тоны нужны, только когда вводишь слово и они проверяются; таблица — по кнопке «тон»
+            tones={!foreign && settings.strictTones}
+            tonesOpen={false}
+          />
+        )}
 
         {/* Верный ответ — только зелёная рамка у поля и сразу дальше: кнопки остаются
             на месте, но неактивны, чтобы экран не прыгал; в поле — «Верно!» */}
@@ -160,6 +240,8 @@ export function Training({ queue, settings, onFinish, onUpdate }: Props) {
           <>
             <div className="verdict bad">
               {phase.revealed ? "Ответ показан — засчитано как ошибка" : "Неверно"}
+              {/* поле занято перепечаткой — свой ответ виден здесь */}
+              {retyping && !phase.revealed && answer.trim() && <span className="given">: {answer}</span>}
             </div>
             <div className="answer">
               {expected}
@@ -168,20 +250,20 @@ export function Training({ queue, settings, onFinish, onUpdate }: Props) {
               {foreign && current.note && <div className="note">{current.note}</div>}
             </div>
             {editing ? (
-              <WordEditor word={current} focusWord={!foreign} onSave={saveEdit} onCancel={() => setEditing(false)} />
+              <WordEditor word={current} focusWord={!foreign} onSave={saveEdit} onCancel={closeEditor} />
             ) : (
               <div className="buttons after-answer">
                 {/* Компьютер — один ряд: «Засчитать» | «Дальше» | «Изменить».
                     Телефон — пирамидка: «Дальше» во всю ширину, под ним «Засчитать» | «Изменить» */}
                 {!phase.success && !phase.revealed && (
-                  <button className="overrule-btn" onClick={overrule} title="Ответ верный по смыслу или с опечаткой — засчитать как верный и перейти к следующему">
+                  <button className="overrule-btn" onClick={guard(overrule)} title="Ответ верный по смыслу или с опечаткой — засчитать как верный и перейти к следующему">
                     Засчитать
                   </button>
                 )}
-                <button ref={nextRef} className="primary next-btn" onClick={() => next()}>
+                <button ref={nextRef} className="primary next-btn" onClick={guard(() => next())}>
                   {index + 1 >= queue.length ? "Результаты" : "Дальше"}<span className="kbd-hint"> ↵</span>
                 </button>
-                <button className="edit-btn" onClick={() => setEditing(true)} title="Исправить слово или дописать вариант перевода — сохранится в словарь">
+                <button className="edit-btn" onClick={guard(() => setEditing(true))} title="Исправить слово или дописать вариант перевода — сохранится в словарь">
                   ✎ Изменить
                 </button>
               </div>
@@ -221,7 +303,7 @@ function WordEditor({ word, focusWord, onSave, onCancel }: EditorProps) {
 
   return (
     <div className="word-editor" onKeyDown={(e) => e.key === "Escape" && onCancel()}>
-      <ToneInput value={w} onChange={setW} onEnter={save} placeholder="Слово" autoFocus={focusWord} />
+      <ToneInput value={w} onChange={setW} onEnter={save} placeholder="Слово" autoFocus={focusWord} tonesOpen={false} />
       <ThaiFillButton word={w} thai={th} english={en} translation={tr} onFill={setTh}>
         <ToneInput value={th} onChange={setTh} onEnter={save} placeholder="ไทย — тайское написание" tones={false} />
       </ThaiFillButton>
@@ -229,7 +311,7 @@ function WordEditor({ word, focusWord, onSave, onCancel }: EditorProps) {
       <ToneInput value={tr} onChange={setTr} onEnter={save} placeholder="Перевод (рус., варианты через запятую)" tones={false} />
       <ToneInput value={nt} onChange={setNt} onEnter={save} placeholder="Комментарий: произношение, контекст" tones={false} />
       <div className="buttons">
-        <button className="primary" onClick={save} disabled={!valid || saving}>Сохранить ↵</button>
+        <button className="primary" onClick={save} disabled={!valid || saving}>{saving ? "Сохраняю…" : "Сохранить ↵"}</button>
         <button onClick={onCancel}>Отмена</button>
       </div>
     </div>

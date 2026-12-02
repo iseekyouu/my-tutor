@@ -38,3 +38,6 @@ fly.toml
 .env.*
 backups
 .history
+
+# сохранённые звуки озвучки
+tts
