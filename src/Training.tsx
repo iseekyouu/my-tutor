@@ -38,17 +38,57 @@ function useFitText(deps: unknown[]) {
       }
     };
     fit();
-    // Поворот экрана, смена ширины окна
+    // Поворот экрана, смена ширины окна, зона стала ниже (открылась клавиатура)
     let width = box.clientWidth;
+    let height = box.clientHeight;
     const ro = new ResizeObserver(() => {
-      if (box.clientWidth === width) return;
+      if (box.clientWidth === width && box.clientHeight === height) return;
       width = box.clientWidth;
+      height = box.clientHeight;
       fit();
     });
     ro.observe(box);
     return () => ro.disconnect();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- пересчёт при смене текста
   }, deps);
+  return ref;
+}
+
+/** Высота зоны вопроса: обычно 200px; не хватает места (телефон с открытой клавиатурой) —
+    меньше, но не ниже минимума, чтобы поле и кнопки были видны без прокрутки */
+const PROMPT_H = 200;
+const PROMPT_MIN_H = 90;
+
+/**
+ * Подгоняет экран теста под видимую высоту (visualViewport — без клавиатуры): сначала ужимает
+ * отступы (класс compact), потом зону вопроса. Считается только до ответа — после ответа
+ * высота не меняется, чтобы экран не прыгал.
+ */
+function useFitScreen(active: boolean) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || !active) return;
+    const vv = window.visualViewport;
+    const fit = () => {
+      const visible = vv?.height ?? window.innerHeight;
+      // Сколько экран теста вылезает за видимую часть (от верха страницы, без учёта прокрутки)
+      const overflow = () => el.getBoundingClientRect().bottom + window.scrollY + 8 - visible;
+      el.classList.remove("compact");
+      el.style.setProperty("--prompt-h", `${PROMPT_H}px`);
+      if (overflow() <= 0) return;
+      el.classList.add("compact");
+      const h = Math.max(PROMPT_MIN_H, Math.min(PROMPT_H, PROMPT_H - overflow()));
+      el.style.setProperty("--prompt-h", `${h}px`);
+    };
+    fit();
+    vv?.addEventListener("resize", fit);
+    window.addEventListener("resize", fit);
+    return () => {
+      vv?.removeEventListener("resize", fit);
+      window.removeEventListener("resize", fit);
+    };
+  }, [active]);
   return ref;
 }
 
@@ -85,7 +125,10 @@ export function Training({ queue, settings, onFinish, onUpdate }: Props) {
   const acceptedOf = (w: Word) => (foreign ? [w.translation, w.english] : [w.word, w.thai]);
   const okCount = results.filter((r) => r.success).length;
   const promptRef = useFitText([prompt, foreign, current.thai, current.note]);
+  const screenRef = useFitScreen(phase.kind === "ask");
   const retyping = !foreign && phase.kind === "answered" && !phase.success;
+  // После правки слова ответ, сочтённый неверным, может подойти — засчитать решает пользователь
+  const fitsNow = phase.kind === "answered" && !phase.success && !phase.revealed && isCorrect(answer, acceptedOf(current), settings.strictTones);
 
   useEffect(() => {
     if (editing) return;
@@ -140,16 +183,13 @@ export function Training({ queue, settings, onFinish, onUpdate }: Props) {
     acceptLast(results);
   }
 
-  /** Сохраняет правку слова; если теперь ответ подходит — засчитывает и идёт дальше. */
+  /** Сохраняет правку слова и возвращает к экрану с «Дальше» (сам дальше не переходит). */
   async function saveEdit(item: NewWord) {
     const row = await onUpdate(current.id, item);
     if (!row) return false;
     setEdited((e) => ({ ...e, [row.id]: row }));
-    const list = results.map((r) => (r.word.id === row.id ? { ...r, word: row } : r));
+    setResults(results.map((r) => (r.word.id === row.id ? { ...r, word: row } : r)));
     closeEditor();
-    const wasWrong = phase.kind === "answered" && !phase.success && !phase.revealed;
-    if (wasWrong && isCorrect(answer, acceptedOf(row), settings.strictTones)) acceptLast(list);
-    else setResults(list);
     return true;
   }
 
@@ -172,7 +212,7 @@ export function Training({ queue, settings, onFinish, onUpdate }: Props) {
   }
 
   return (
-    <div className="screen training">
+    <div className="screen training" ref={screenRef}>
       <div className="progress">
         <span>
           {index + 1} / {queue.length}
@@ -243,6 +283,7 @@ export function Training({ queue, settings, onFinish, onUpdate }: Props) {
               {/* поле занято перепечаткой — свой ответ виден здесь */}
               {retyping && !phase.revealed && answer.trim() && <span className="given">: {answer}</span>}
             </div>
+            {fitsNow && <div className="fits-now">Теперь ответ подходит — можно засчитать</div>}
             <div className="answer">
               {expected}
               {!foreign && <SpeakButton id={current.id} onThai={fillThai} />}
