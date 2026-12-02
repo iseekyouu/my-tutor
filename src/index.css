@@ -8,6 +8,8 @@
   --accent-2: #e8f1ee;
   --ok: #2e8a4a;
   --bad: #c2412d;
+  --warn: #b8660b; /* осторожно: «Показать ответ» засчитается ошибкой */
+  --info: #2f6fbf; /* нейтральное действие: «Изменить» */
   --radius: 14px;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Thai", "Leelawadee UI", sans-serif;
   color: var(--text);
@@ -25,6 +27,8 @@
     --accent-2: #1f3530;
     --ok: #5cc27a;
     --bad: #ef7a66;
+    --warn: #f0a24a;
+    --info: #6aa6ef;
   }
 }
 * { box-sizing: border-box; }
@@ -217,18 +221,22 @@ button.tag:hover:not(:disabled) { background: var(--accent); color: #fff; }
 .fits-now { text-align: center; font-size: 14px; color: var(--ok); margin-top: -8px; }
 .answer { text-align: center; font-size: 24px; }
 .word-editor { display: flex; flex-direction: column; gap: 8px; }
-/* После ответа. Компьютер — один ряд: «Засчитать» | «Дальше» (по центру) | «Изменить» */
+/* Кнопки теста — один ряд и до, и после ответа: квадратные значки по краям, главная кнопка
+   посередине на всё оставшееся место (на её месте после ответа — «Дальше») */
 .after-answer, .before-answer { flex-wrap: nowrap; }
 .after-answer button, .before-answer button { min-width: 0; white-space: nowrap; padding-inline: 8px; }
-/* Телефон — пирамидка: «Дальше» во всю ширину сверху (там, где была «Проверить»),
-   под ним «Засчитать» | «Изменить» */
+.buttons .btn-icon, .btn-icon-slot {
+  flex: 0 0 52px; min-width: 52px; padding: 0;
+  display: flex; align-items: center; justify-content: center; font-size: 18px;
+}
+/* Цвет по смыслу: значок, лёгкий тон фона и рамка. Оранжевый — засчитается ошибкой,
+   зелёный — засчитается верным, синий — просто действие (свой цвет: акцент на сайте тоже зелёный) */
+.btn-icon { --tone: var(--text); color: var(--tone); border-color: color-mix(in srgb, var(--tone) 45%, var(--line)); background: color-mix(in srgb, var(--tone) 10%, var(--card)); }
+.btn-icon:hover:not(:disabled) { background: color-mix(in srgb, var(--tone) 18%, var(--card)); }
+.btn-icon.reveal-btn { --tone: var(--warn); }
+.btn-icon.know-btn, .btn-icon.overrule-btn { --tone: var(--ok); }
+.btn-icon.edit-btn { --tone: var(--info); }
 @media (max-width: 560px) {
-  .after-answer { display: grid; grid-template-columns: 1fr 1fr; }
-  .after-answer .next-btn { grid-column: 1 / -1; order: -1; padding-block: 14px; }
-  .after-answer .next-btn:first-child ~ .edit-btn { grid-column: 1 / -1; } /* «Засчитать» нет */
-  /* До ответа так же: «Проверить» во всю ширину — на том же месте потом окажется «Дальше» */
-  .before-answer { display: grid; grid-template-columns: 1fr 1fr; }
-  .before-answer .primary { grid-column: 1 / -1; order: -1; padding-block: 14px; }
   .kbd-hint { display: none; } /* на телефоне нет Enter */
 }
 

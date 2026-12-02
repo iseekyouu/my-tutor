@@ -63,6 +63,8 @@ function applyTheme(tg: WebApp) {
     "--line": p.text_color && card ? `color-mix(in srgb, ${p.text_color} ${dark ? 16 : 11}%, ${card})` : undefined,
     "--ok": dark ? "#5cc27a" : "#2e8a4a",
     "--bad": dark ? "#ef7a66" : "#c2412d",
+    "--warn": dark ? "#f0a24a" : "#b8660b",
+    "--info": dark ? "#6aa6ef" : "#2f6fbf",
   };
   const root = document.documentElement.style;
   for (const [k, v] of Object.entries(vars)) if (v) root.setProperty(k, v);

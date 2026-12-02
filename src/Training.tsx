@@ -270,11 +270,14 @@ export function Training({ queue, settings, onFinish, onUpdate }: Props) {
             на месте, но неактивны, чтобы экран не прыгал; в поле — «Верно!» */}
         {phase.kind === "ask" || phase.success ? (
           <div className="buttons before-answer">
-            {/* Компьютер — «Показать ответ» | «Проверить» | «Знаю»;
-                телефон — «Проверить» во всю ширину, под ним «Показать ответ» | «Знаю» */}
-            <button onClick={() => settle(true)} disabled={phase.kind !== "ask"}>Показать ответ</button>
+            {/* Один ряд: значок «Показать ответ» | «Проверить» | значок «Знаю» */}
+            <button className="btn-icon reveal-btn" onClick={() => settle(true)} disabled={phase.kind !== "ask"} title="Показать ответ (засчитается как ошибка)" aria-label="Показать ответ">
+              <Icon name="eye-off" />
+            </button>
             <button className="primary" onClick={() => settle(false)} disabled={phase.kind !== "ask" || !answer.trim()}>Проверить</button>
-            <button onClick={know} disabled={phase.kind !== "ask"} title="Слово точно знаю — засчитать без проверки и перейти к следующему">Знаю</button>
+            <button className="btn-icon know-btn" onClick={know} disabled={phase.kind !== "ask"} title="Знаю — засчитать без проверки и перейти к следующему" aria-label="Знаю">
+              <Icon name="skip" />
+            </button>
           </div>
         ) : (
           <>
@@ -294,18 +297,20 @@ export function Training({ queue, settings, onFinish, onUpdate }: Props) {
               <WordEditor word={current} focusWord={!foreign} onSave={saveEdit} onCancel={closeEditor} />
             ) : (
               <div className="buttons after-answer">
-                {/* Компьютер — один ряд: «Засчитать» | «Дальше» | «Изменить».
-                    Телефон — пирамидка: «Дальше» во всю ширину, под ним «Засчитать» | «Изменить» */}
-                {!phase.success && !phase.revealed && (
-                  <button className="overrule-btn" onClick={guard(overrule)} title="Ответ верный по смыслу или с опечаткой — засчитать как верный и перейти к следующему">
-                    Засчитать
+                {/* Один ряд, как до ответа: значок «Засчитать» | «Дальше» | значок «Изменить».
+                    «Засчитать» нет (ответ подсмотрен) — пустое место того же размера, «Дальше» не сдвигается */}
+                {!phase.success && !phase.revealed ? (
+                  <button className="btn-icon overrule-btn" onClick={guard(overrule)} title="Засчитать: ответ верный по смыслу или с опечаткой" aria-label="Засчитать">
+                    <Icon name="check" />
                   </button>
+                ) : (
+                  <span className="btn-icon-slot" aria-hidden="true" />
                 )}
                 <button ref={nextRef} className="primary next-btn" onClick={guard(() => next())}>
                   {index + 1 >= queue.length ? "Результаты" : "Дальше"}<span className="kbd-hint"> ↵</span>
                 </button>
-                <button className="edit-btn" onClick={guard(() => setEditing(true))} title="Исправить слово или дописать вариант перевода — сохранится в словарь">
-                  ✎ Изменить
+                <button className="btn-icon edit-btn" onClick={guard(() => setEditing(true))} title="Изменить слово или дописать вариант перевода — сохранится в словарь" aria-label="Изменить">
+                  <Icon name="pencil" />
                 </button>
               </div>
             )}
@@ -356,5 +361,39 @@ function WordEditor({ word, focusWord, onSave, onCancel }: EditorProps) {
         <button onClick={onCancel}>Отмена</button>
       </div>
     </div>
+  );
+}
+
+/** Значки кнопок теста (контурные, в цвет текста кнопки) */
+const ICONS = {
+  "eye-off": (
+    <>
+      <path d="M10.7 5.1A10.7 10.7 0 0 1 12 5c7 0 10 7 10 7a13.2 13.2 0 0 1-1.7 2.7" />
+      <path d="M14.1 14.2a3 3 0 0 1-4.2-4.2" />
+      <path d="M17.5 17.5A10.7 10.7 0 0 1 12 19c-7 0-10-7-10-7a13.2 13.2 0 0 1 4.5-5.5" />
+      <path d="m2 2 20 20" />
+    </>
+  ),
+  skip: (
+    <>
+      {/* ⏩ — две стрелки, быстрая перемотка */}
+      <path d="M2.5 6v12l8.5-6z" fill="currentColor" />
+      <path d="M12.5 6v12l8.5-6z" fill="currentColor" />
+    </>
+  ),
+  check: <path d="M20 6 9 17l-5-5" />,
+  pencil: (
+    <>
+      <path d="M17 3a2.85 2.85 0 0 1 4 4L7.5 20.5 2 22l1.5-5.5z" />
+      <path d="m15 5 4 4" />
+    </>
+  ),
+};
+
+function Icon({ name }: { name: keyof typeof ICONS }) {
+  return (
+    <svg width="1.25em" height="1.25em" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {ICONS[name]}
+    </svg>
   );
 }
