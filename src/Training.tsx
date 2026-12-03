@@ -61,10 +61,11 @@ const PROMPT_MIN_H = 90;
 
 /**
  * Подгоняет экран теста под видимую высоту (visualViewport — без клавиатуры): сначала ужимает
- * отступы (класс compact), потом зону вопроса. Считается только до ответа — после ответа
- * высота не меняется, чтобы экран не прыгал.
+ * отступы (класс compact), потом зону вопроса. Считается, пока открыта клавиатура: до ответа
+ * и на перепечатке после неверного ответа (key — пересчитать при смене экрана). После верного
+ * ответа высота не меняется, чтобы экран не прыгал.
  */
-function useFitScreen(active: boolean) {
+function useFitScreen(active: boolean, key: string) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = ref.current;
@@ -80,6 +81,8 @@ function useFitScreen(active: boolean) {
       el.classList.add("compact");
       const h = Math.max(PROMPT_MIN_H, Math.min(PROMPT_H, PROMPT_H - overflow()));
       el.style.setProperty("--prompt-h", `${h}px`);
+      // Даже минимальная зона не помогла — прокрутить, чтобы поле и кнопки были над клавиатурой
+      if (overflow() > 0) el.querySelector(".buttons")?.scrollIntoView({ block: "end" });
     };
     fit();
     vv?.addEventListener("resize", fit);
@@ -88,7 +91,7 @@ function useFitScreen(active: boolean) {
       vv?.removeEventListener("resize", fit);
       window.removeEventListener("resize", fit);
     };
-  }, [active]);
+  }, [active, key]);
   return ref;
 }
 
@@ -125,8 +128,8 @@ export function Training({ queue, settings, onFinish, onUpdate }: Props) {
   const acceptedOf = (w: Word) => (foreign ? [w.translation, w.english] : [w.word, w.thai]);
   const okCount = results.filter((r) => r.success).length;
   const promptRef = useFitText([prompt, foreign, current.thai, current.note]);
-  const screenRef = useFitScreen(phase.kind === "ask");
   const retyping = !foreign && phase.kind === "answered" && !phase.success;
+  const screenRef = useFitScreen(phase.kind === "ask" || retyping, `${index}:${phase.kind}`);
   // После правки слова ответ, сочтённый неверным, может подойти — засчитать решает пользователь
   const fitsNow = phase.kind === "answered" && !phase.success && !phase.revealed && isCorrect(answer, acceptedOf(current), settings.strictTones);
 
