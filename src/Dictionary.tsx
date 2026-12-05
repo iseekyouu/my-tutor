@@ -4,6 +4,7 @@ import { SpeakButton } from "./SpeakButton";
 import { TagInput } from "./TagInput";
 import { ThaiFillButton } from "./ThaiFillButton";
 import { cleanTags, meaning, parseBulk, wordKey, type NewWord, type Settings, type Word } from "./lib";
+import { thaiLastOnTab } from "./tabOrder";
 
 type Props = {
   words: Word[];
@@ -42,6 +43,7 @@ export function Dictionary({ words, onAdd, onUpdate, onDelete, onResetScores, on
   const [tagExclude, setTagExclude] = useState<string[]>([]);
   const [tagMode, setTagMode] = useState<"any" | "all">("any");
   const [filter, setFilter] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
   const [delId, setDelId] = useState<number | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   // Выбор слов для массовых тегов. Выбор не сбрасывается поиском, фильтром и «Показать ещё»
@@ -338,7 +340,7 @@ export function Dictionary({ words, onAdd, onUpdate, onDelete, onResetScores, on
 
       <section className="card">
         <h2>Добавить слово</h2>
-        <div className="add-form">
+        <div className="add-form" onKeyDown={thaiLastOnTab}>
           <div className="translations">
             <ToneInput ref={wordRef} value={word} onChange={setWord} placeholder="Слово (иностранное)" onEnter={() => thRef.current?.focus()} />
             <ThaiFillButton word={word} thai={th} english={en} translation={tr} onFill={setTh}>
@@ -410,7 +412,33 @@ export function Dictionary({ words, onAdd, onUpdate, onDelete, onResetScores, on
                   Выбрать
                 </button>
               ))}
-            {words.length > 5 && <input className="search" placeholder="Поиск" value={filter} onChange={(e) => setFilter(e.target.value)} />}
+            {words.length > 5 && (
+              <div className="search-box">
+                <input
+                  ref={searchRef}
+                  className="search"
+                  placeholder="Поиск"
+                  value={filter}
+                  onChange={(e) => setFilter(e.target.value)}
+                  onKeyDown={(e) => e.key === "Escape" && filter && (e.preventDefault(), setFilter(""))}
+                />
+                {filter && (
+                  <button
+                    type="button"
+                    className="search-clear"
+                    title="Очистить поиск (Esc)"
+                    aria-label="Очистить поиск"
+                    onMouseDown={(e) => e.preventDefault()} // фокус остаётся в поле
+                    onClick={() => {
+                      setFilter("");
+                      searchRef.current?.focus();
+                    }}
+                  >
+                    ✕
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </div>
         {!words.length && <p className="empty">Словарь пуст. Добавьте первые слова выше.</p>}
@@ -448,7 +476,10 @@ export function Dictionary({ words, onAdd, onUpdate, onDelete, onResetScores, on
                 key={w.id}
                 ref={editRowRef}
                 className="editing"
-                onKeyDown={(e) => e.key === "Escape" && saveEdit(true)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") saveEdit(true);
+                  else thaiLastOnTab(e);
+                }}
                 onMouseDown={(e) => {
                   // Клик по пустому месту внутри строки не забирает фокус у поля — правка остаётся открытой
                   if (!(e.target as HTMLElement).closest("input, textarea, select, button, label")) e.preventDefault();

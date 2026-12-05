@@ -3,6 +3,7 @@ import { SpeakButton } from "./SpeakButton";
 import { ThaiFillButton } from "./ThaiFillButton";
 import { ToneInput, type ToneInputHandle } from "./ToneInput";
 import { isCorrect, meaning, type NewWord, type Result, type Settings, type Word } from "./lib";
+import { thaiLastOnTab } from "./tabOrder";
 
 type Props = {
   queue: Word[];
@@ -351,7 +352,7 @@ function WordEditor({ word, focusWord, onSave, onCancel }: EditorProps) {
   }
 
   return (
-    <div className="word-editor" onKeyDown={(e) => e.key === "Escape" && onCancel()}>
+    <div className="word-editor" onKeyDown={(e) => (e.key === "Escape" ? onCancel() : thaiLastOnTab(e))}>
       <ToneInput value={w} onChange={setW} onEnter={save} placeholder="Слово" autoFocus={focusWord} tonesOpen={false} />
       <ThaiFillButton word={w} thai={th} english={en} translation={tr} onFill={setTh}>
         <ToneInput value={th} onChange={setTh} onEnter={save} placeholder="ไทย — тайское написание" tones={false} />

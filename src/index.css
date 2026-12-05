@@ -152,7 +152,19 @@ button.tag:hover:not(:disabled) { background: var(--accent); color: #fff; }
 .list-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 8px; }
 .list-head h2 { margin: 0; white-space: nowrap; }
 .list-tools { display: flex; align-items: center; gap: 12px; }
-.list-head .search { max-width: 200px; padding: 6px 10px; font-size: 14px; }
+.search-box { position: relative; width: 100%; max-width: 200px; }
+.list-head .search { padding: 6px 30px 6px 10px; font-size: 14px; }
+.search-clear {
+  position: absolute; top: 0; right: 0; bottom: 0; width: 30px; padding: 0; border: none; border-radius: 0 10px 10px 0;
+  background: transparent; color: var(--muted); font-size: 13px; display: flex; align-items: center; justify-content: center;
+}
+.search-clear:hover:not(:disabled) { background: transparent; color: var(--text); }
+.search-clear:focus-visible { outline-offset: -2px; }
+@media (pointer: coarse) {
+  /* Видимая кнопка узкая (поле и так тесное), а зона нажатия — шире и выше */
+  .search-clear { font-size: 15px; }
+  .search-clear::before { content: ""; position: absolute; inset: -8px -6px -8px -8px; }
+}
 .empty { color: var(--muted); margin: 4px 0; }
 .words { list-style: none; margin: 0; padding: 0; }
 .words li { display: grid; grid-template-columns: 1fr 1fr auto auto; gap: 8px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
