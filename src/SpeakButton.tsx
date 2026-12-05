@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { api, type SpeakText } from "./api";
+import type { ThaiGuess } from "./ThaiDoubt";
 
 let current: HTMLAudioElement | null = null;
 
@@ -9,8 +10,9 @@ type Props = {
   /** Или текст из полей формы (слово ещё не сохранено или правится) */
   text?: SpeakText;
   className?: string;
-  /** Тайского написания нет — сюда придёт тайский текст, который озвучил сервер (чтобы заполнить поле) */
-  onThai?: (thai: string) => void;
+  /** Тайского написания нет — сюда придёт тайский текст, который озвучил сервер (чтобы заполнить поле),
+      с чтением и признаком, уверен ли сервер, что это то самое слово */
+  onThai?: (guess: ThaiGuess) => void;
 };
 
 /** 🔊 — проигрывает произношение слова (голос Google, через сервер). */
@@ -28,9 +30,10 @@ export function SpeakButton({ id, text, className = "icon speak", onThai }: Prop
     if (onThai) {
       // Заодно узнаём, какой тайский текст озвучен (сервер помнит его — Gemini второй раз не спрашивается)
       fetch(url, { headers: { Range: "bytes=0-1" } })
-        .then((r) => decodeURIComponent(r.headers.get("X-Thai-Text") ?? ""))
-        .then((thai) => {
-          if (/[\u0E00-\u0E7F]/.test(thai) && thai !== text?.word) onThai(thai);
+        .then((r) => {
+          const h = (name: string) => decodeURIComponent(r.headers.get(name) ?? "");
+          const thai = h("X-Thai-Text");
+          if (/[\u0E00-\u0E7F]/.test(thai) && thai !== text?.word) onThai({ thai, reading: h("X-Thai-Reading"), sure: r.headers.get("X-Thai-Sure") === "1", corrected: h("X-Thai-Corrected"), checked: r.headers.get("X-Thai-Checked") === "1" });
         })
         .catch(() => {});
     }

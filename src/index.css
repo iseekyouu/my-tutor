@@ -134,6 +134,22 @@ button.tag:hover:not(:disabled) { background: var(--accent); color: #fff; }
 .list-filter { margin: 0 0 10px; }
 .start-tag { font-weight: 400; opacity: .85; }
 .warn { font-size: 14px; color: var(--bad); margin: 8px 0 0; }
+/* Подобранное тайское написание под сомнением */
+.thai-doubt {
+  display: flex; flex-direction: column; gap: 6px; margin: 6px 0 0; padding: 8px 10px; text-align: left;
+  font-size: 14px; font-weight: 400; line-height: 1.35; color: var(--text); cursor: default;
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line)); border-radius: 10px;
+  background: color-mix(in srgb, var(--warn) 10%, var(--card));
+}
+.thai-doubt .th { font-size: 16px; }
+.words li > .thai-doubt { grid-column: 1 / -1; margin: 0; }
+/* Подсказка исправления — спокойнее предупреждения */
+.thai-doubt.soft { flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; border-color: var(--line); background: var(--card); color: var(--muted); }
+.thai-doubt.soft > .link { align-self: center; }
+.thai-doubt b { color: var(--text); font-weight: 600; }
+.fill-ok { font-size: 14px; color: var(--ok); margin: 6px 0 0; }
+.fill-note { font-size: 14px; color: var(--muted); margin: 6px 0 0; }
+.thai-doubt > .link { align-self: flex-end; padding: 0; color: var(--muted); }
 .notice { font-size: 14px; color: var(--ok); margin: 8px 0 0; }
 .row-actions { display: flex; gap: 16px; margin-top: 8px; }
 

@@ -34,9 +34,9 @@ export const api = {
   bulkTags: (ids: number[], add: string[], remove: string[]) =>
     request<Word[]>("/api/words/tags", { method: "POST", body: JSON.stringify({ ids, add, remove }) }),
   resetScores: (ids: number[]) => request<Word[]>("/api/reset", { method: "POST", body: JSON.stringify({ ids }) }),
-  /** Тайское написание по транслитерации и переводу (Gemini) */
+  /** Тайское написание по транслитерации и переводу (Gemini) + исправленная транслитерация */
   suggestThai: (w: { word: string; english: string; translation: string }) =>
-    request<{ thai: string }>("/api/thai", { method: "POST", body: JSON.stringify(w) }),
+    request<{ thai: string; reading: string; matches: boolean; corrected: string; checked: boolean }>("/api/thai", { method: "POST", body: JSON.stringify(w) }),
   /** Адрес mp3 с озвучкой слова */
   ttsUrl: (id: number) => `${BASE}/api/tts/${id}`,
   /** Адрес mp3 для ещё не сохранённого слова (по полям формы) */

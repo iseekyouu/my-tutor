@@ -19,7 +19,7 @@ bun run typecheck
 - `TTS_DIR` — папка для сохранённых звуков (по умолчанию `tts` рядом с базой)
 - `GEMINI_API_KEY` — ключ Gemini для кнопки ✨ (бесплатный, https://aistudio.google.com/apikey).
   Без ключа всё работает, кроме ✨. Локально: `GEMINI_API_KEY=... bun --hot server/index.ts`
-- `GEMINI_MODEL` — модель (по умолчанию `gemini-flash-lite-latest`)
+- `GEMINI_MODEL` — модель (по умолчанию `gemini-flash-latest`, при лимите — запасная `gemini-flash-lite-latest`)
 
 Сервер слушает `0.0.0.0`, поэтому с телефона в той же Wi-Fi сети он открывается
 по `http://<IP-компьютера>:3000`.

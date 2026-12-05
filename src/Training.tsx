@@ -4,6 +4,8 @@ import { ThaiFillButton } from "./ThaiFillButton";
 import { ToneInput, type ToneInputHandle } from "./ToneInput";
 import { isCorrect, meaning, type NewWord, type Result, type Settings, type Word } from "./lib";
 import { thaiLastOnTab } from "./tabOrder";
+import { ThaiDoubt } from "./ThaiDoubt";
+import { hasDoubt, type ThaiGuess } from "./lib";
 
 type Props = {
   queue: Word[];
@@ -102,6 +104,8 @@ export function Training({ queue, settings, onFinish, onUpdate }: Props) {
   const [phase, setPhase] = useState<Phase>({ kind: "ask" });
   const [results, setResults] = useState<Result[]>([]);
   const [editing, setEditing] = useState(false);
+  // Озвучка подобрала тайское написание, но не уверена, что это то самое слово
+  const [doubt, setDoubt] = useState<(ThaiGuess & { id: number }) | null>(null);
   // Перевод → слово, ответ неверный: правильное слово можно перепечатать — для запоминания, на счёт не влияет
   const [retype, setRetype] = useState("");
   const [retypeCheck, setRetypeCheck] = useState<"" | "ok" | "bad">("");
@@ -197,13 +201,29 @@ export function Training({ queue, settings, onFinish, onUpdate }: Props) {
     return true;
   }
 
-  /** Озвучка нашла тайское написание, которого не было, — в словарь. */
+  /** Сохранить подобранное тайское написание в слово */
+  function saveThai(thai: string) {
+    setEdited((e) => ({ ...e, [current.id]: { ...current, thai } }));
+    onUpdate(current.id, { word: current.word, translation: current.translation, english: current.english, thai });
+  }
+  /**
+   * Озвучка нашла тайское написание, которого не было: уверена — сразу в словарь, иначе — только
+   * предупредить. Слово записано неточно — подсказать, как правильнее (исправляет пользователь).
+   */
   const fillThai = current.thai
     ? undefined
-    : (thai: string) => {
-        setEdited((e) => ({ ...e, [current.id]: { ...current, thai } }));
-        onUpdate(current.id, { word: current.word, translation: current.translation, english: current.english, thai });
+    : (g: ThaiGuess) => {
+        if (g.sure) saveThai(g.thai);
+        setDoubt(hasDoubt(current.word, g) ? { id: current.id, ...g } : null);
       };
+  // Сомнительное написание — пока не сохранено; подсказка исправления — пока слово не поменяли
+  const doubtNow = doubt?.id === current.id && (doubt.sure ? hasDoubt(current.word, doubt) : !current.thai) && (
+    <ThaiDoubt
+      word={current.word}
+      guess={doubt}
+      onDismiss={() => setDoubt(null)}
+    />
+  );
 
   function next(final = results) {
     setEditing(false);
@@ -238,6 +258,7 @@ export function Training({ queue, settings, onFinish, onUpdate }: Props) {
           {/* перевод → слово: комментарий (контекст) помогает понять, какое слово нужно */}
           {!foreign && current.note && <div className="note">{current.note}</div>}
         </div>
+        {foreign && doubtNow}
 
         {retyping ? (
           // Неверно (перевод → слово): поле снова открыто — перепечатать правильное слово по желанию
@@ -297,6 +318,7 @@ export function Training({ queue, settings, onFinish, onUpdate }: Props) {
               {!foreign && current.thai && <div className="thai">{current.thai}</div>}
               {foreign && current.note && <div className="note">{current.note}</div>}
             </div>
+            {!foreign && doubtNow}
             {editing ? (
               <WordEditor word={current} focusWord={!foreign} onSave={saveEdit} onCancel={closeEditor} />
             ) : (

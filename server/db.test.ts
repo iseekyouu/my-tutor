@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { openDb } from "./db";
-import { isCorrect, parseBulk } from "../src/lib";
+import { plainLatin } from "./gemini";
+import { fixFor, hasDoubt, isCorrect, parseBulk } from "../src/lib";
 
 describe("db", () => {
   test("добавление, правка, удаление", () => {
@@ -131,11 +132,53 @@ describe("миграция", () => {
 describe("озвучка", () => {
   test("слово тайскими буквами озвучивается как есть, без перевода", async () => {
     const { thaiText } = await import("./tts");
-    expect(await thaiText({ word: "วันจันทร์", thai: "", english: "monday", translation: "" })).toBe("วันจันทร์");
+    expect(await thaiText({ word: "วันจันทร์", thai: "", english: "monday", translation: "" })).toEqual({ thai: "วันจันทร์", reading: "", sure: true, corrected: "", checked: false });
   });
   test("тайское написание озвучивается вместо перевода", async () => {
     const { thaiText } = await import("./tts");
-    expect(await thaiText({ word: "wan jan", thai: " วันจันทร์ ", english: "monday", translation: "" })).toBe("วันจันทร์");
+    expect(await thaiText({ word: "wan jan", thai: " วันจันทร์ ", english: "monday", translation: "" })).toEqual({ thai: "วันจันทร์", reading: "", sure: true, corrected: "", checked: false });
+  });
+  describe("подбор без тайского написания", () => {
+    const realFetch = globalThis.fetch;
+    const realKey = process.env.GEMINI_API_KEY;
+    beforeEach(() => (process.env.GEMINI_API_KEY = "test"));
+    afterEach(() => {
+      globalThis.fetch = realFetch;
+      if (realKey === undefined) delete process.env.GEMINI_API_KEY;
+      else process.env.GEMINI_API_KEY = realKey;
+    });
+    const gemini = (answer: object) =>
+      (globalThis.fetch = (async () => Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(answer) }] } }] })) as any);
+
+    test("Gemini подтвердил, что слово звучит так же, — можно сохранять", async () => {
+      const { thaiText } = await import("./tts");
+      gemini({ thai: "หมด", reading: "mòt", matches: true, corrected: "mòt" });
+      expect(await thaiText({ word: "mot-1", thai: "", english: "finish", translation: "" })).toEqual({ thai: "หมด", reading: "mòt", sure: true, corrected: "mòt", checked: true });
+    });
+    test("Gemini выбрал слово, которое звучит иначе, — сомнительно", async () => {
+      const { thaiText } = await import("./tts");
+      gemini({ thai: "เผ็ด", reading: "phèt", matches: false, corrected: "phèt" });
+      expect(await thaiText({ word: "aroi-1", thai: "", english: "spicy", translation: "" })).toEqual({ thai: "เผ็ด", reading: "phèt", sure: false, corrected: "phèt", checked: true });
+    });
+    test("flash упёрся в лимит — отвечает запасная lite", async () => {
+      const { thaiText } = await import("./tts");
+      const asked: string[] = [];
+      globalThis.fetch = (async (url: string) => {
+        asked.push(String(url).match(/models\/([^:]+)/)?.[1] ?? "");
+        return String(url).includes("flash-lite")
+          ? Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ thai: "หมด", reading: "mot", matches: true, corrected: "mot" }) }] } }] })
+          : new Response("", { status: 429 });
+      }) as any;
+      // Ответила запасная lite — исправлению слова не верим
+      expect(await thaiText({ word: "mot-3", thai: "", english: "finish", translation: "" })).toMatchObject({ thai: "หมด", checked: false });
+      expect(asked).toEqual(["gemini-flash-latest", "gemini-flash-lite-latest"]);
+    });
+    test("Gemini недоступен — перевод значения через Google только для звука", async () => {
+      const { thaiText } = await import("./tts");
+      globalThis.fetch = (async (url: string) =>
+        String(url).includes("generativelanguage") ? new Response("", { status: 503 }) : Response.json([[["เสร็จ", "finish"]]])) as any;
+      expect(await thaiText({ word: "mot-2", thai: "", english: "finish", translation: "" })).toEqual({ thai: "เสร็จ", reading: "", sure: false, corrected: "", checked: false });
+    });
   });
   test("тайское написание сохраняется; правка без него его не стирает", () => {
     const db = openDb(":memory:");
@@ -338,5 +381,33 @@ describe("звуки на диске", () => {
     expect(audioPath("น้ำ")).not.toBe(audioPath("น้ำร้อน"));
     await speech("น้ำร้อน");
     expect(calls).toBe(1);
+  });
+});
+
+describe("подсказка исправления слова", () => {
+  test("значки фонетического алфавита — привычными буквами", () => {
+    expect(plainLatin("khon lá nʉ̀ng rɔ́ɔi bàat")).toBe("khon lá nùeng róoi bàat");
+    expect(plainLatin("lɛ́ɛo dəən sǎaŋ")).toBe("léeo doen sǎang");
+    expect(plainLatin("mʉʉ")).toBe("mue");
+    expect(plainLatin("mòt")).toBe("mòt");
+  });
+  const g = (o: Partial<Parameters<typeof fixFor>[1]>) => ({ thai: "หมด", reading: "", sure: true, corrected: "", checked: true, ...o });
+  test("слово записано верно — подсказки нет", () => {
+    expect(hasDoubt("mòt", g({ corrected: "mòt" }))).toBe(false);
+    expect(hasDoubt("Mòt ", g({ corrected: "mòt" }))).toBe(false); // регистр и пробелы не в счёт
+    expect(hasDoubt("mot", g({}))).toBe(false); // Gemini не прислал исправление
+  });
+  test("без тона — предлагается исправленное", () => {
+    expect(fixFor("mot", g({ corrected: "mòt" }))).toBe("mòt");
+    expect(hasDoubt("mot", g({ corrected: "mòt" }))).toBe(true);
+  });
+  test("ответила запасная модель — исправление не предлагаем, сомнение в тайском — показываем", () => {
+    expect(hasDoubt("mot", g({ corrected: "mòt", checked: false }))).toBe(false);
+    expect(hasDoubt("aroi", g({ sure: false, reading: "phèt", checked: false }))).toBe(true);
+  });
+  test("написание под сомнением — всегда подсказка; замена — исправленное или чтение", () => {
+    expect(hasDoubt("aroi", g({ sure: false, reading: "phèt" }))).toBe(true);
+    expect(fixFor("aroi", g({ sure: false, reading: "phèt" }))).toBe("phèt");
+    expect(fixFor("aroi", g({ sure: false, reading: "phèt", corrected: "phet" }))).toBe("phèt");
   });
 });

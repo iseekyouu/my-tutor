@@ -2,7 +2,7 @@ import index from "../index.html";
 import { openDb, type NewWord, type ResultInput } from "./db";
 import { applyPendingImport } from "./import";
 import { suggestThai, ThaiError } from "./gemini";
-import { speech, thaiText, type SpeakSource } from "./tts";
+import { speech, thaiText, type SpeakSource, type SpokenThai } from "./tts";
 
 const dbPath = process.env.DB_PATH ?? "data.db";
 applyPendingImport(dbPath); // bun run deploy --with-db: подменить базу загруженной
@@ -15,7 +15,7 @@ const cors = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type, Range",
-  "Access-Control-Expose-Headers": "X-Thai-Text, Content-Range",
+  "Access-Control-Expose-Headers": "X-Thai-Text, X-Thai-Reading, X-Thai-Sure, X-Thai-Corrected, X-Thai-Checked, Content-Range",
 };
 
 const json = (data: unknown, status = 200) => Response.json(data, { status, headers: cors });
@@ -49,17 +49,27 @@ async function body(req: Request): Promise<any> {
  * внутри Telegram на iPhone и Mac — сначала просит «bytes=0-1» и без 206 звук не играет.
  */
 async function speak(req: Request, src: SpeakSource): Promise<Response> {
-  let thai: string | null;
+  let spoken: SpokenThai | null;
   let mp3: Uint8Array<ArrayBuffer>;
   try {
-    thai = await thaiText(src);
-    const audio = thai && (await speech(thai));
-    if (!thai || !audio) return error("Не удалось получить озвучку", 502);
+    spoken = await thaiText(src);
+    const audio = spoken && (await speech(spoken.thai));
+    if (!spoken || !audio) return error("Не удалось получить озвучку", 502);
     mp3 = audio;
   } catch {
     return error("Не удалось получить озвучку", 502);
   }
-  const headers = { ...cors, "Content-Type": "audio/mpeg", "Accept-Ranges": "bytes", "X-Thai-Text": encodeURIComponent(thai) };
+  // Какой тайский текст озвучен, как он читается и уверен ли сервер, что это то самое слово
+  const headers = {
+    ...cors,
+    "Content-Type": "audio/mpeg",
+    "Accept-Ranges": "bytes",
+    "X-Thai-Text": encodeURIComponent(spoken.thai),
+    "X-Thai-Reading": encodeURIComponent(spoken.reading),
+    "X-Thai-Sure": spoken.sure ? "1" : "0",
+    "X-Thai-Corrected": encodeURIComponent(spoken.corrected),
+    "X-Thai-Checked": spoken.checked ? "1" : "0",
+  };
   const size = mp3.length;
   const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.get("Range") ?? "");
   if (range && (range[1] || range[2])) {
@@ -78,6 +88,7 @@ async function speak(req: Request, src: SpeakSource): Promise<Response> {
 const server = Bun.serve({
   port,
   hostname: "0.0.0.0", // доступно с телефона в той же сети
+  idleTimeout: 30, // подбор тайского через Gemini бывает дольше 10 с (значение Bun по умолчанию)
   development: isDev && { hmr: true, console: true },
 
   routes: {
@@ -148,15 +159,16 @@ const server = Bun.serve({
       OPTIONS: () => new Response(null, { headers: cors }),
     },
 
-    // Подсказка тайского написания (Gemini): { word, english?, translation? } → { thai }
+    // Подсказка тайского написания (Gemini): { word, english?, translation? } → { thai, reading, matches, corrected, checked }
     "/api/thai": {
       POST: async (req) => {
         const data = await body(req);
         const short = (v: unknown) => v === undefined || (typeof v === "string" && v.length <= 200);
-        if (!isText(data?.word) || !short(data.word) || !short(data.english) || !short(data.translation) || !isOptText(data.english) || !isOptText(data.translation))
+        const fields = [data?.english, data?.translation];
+        if (!isText(data?.word) || !short(data.word) || !fields.every((v) => short(v) && isOptText(v)))
           return error("Ожидается { word, english?, translation? } (до 200 символов)");
         try {
-          return json({ thai: await suggestThai(data) });
+          return json(await suggestThai(data));
         } catch (e) {
           return e instanceof ThaiError ? error(e.message, e.status) : error("Не удалось получить тайское написание", 502);
         }

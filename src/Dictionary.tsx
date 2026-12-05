@@ -3,6 +3,8 @@ import { ToneInput, type ToneInputHandle } from "./ToneInput";
 import { SpeakButton } from "./SpeakButton";
 import { TagInput } from "./TagInput";
 import { ThaiFillButton } from "./ThaiFillButton";
+import { ThaiDoubt } from "./ThaiDoubt";
+import { hasDoubt, type ThaiGuess } from "./lib";
 import { cleanTags, meaning, parseBulk, wordKey, type NewWord, type Settings, type Word } from "./lib";
 import { thaiLastOnTab } from "./tabOrder";
 
@@ -44,6 +46,8 @@ export function Dictionary({ words, onAdd, onUpdate, onDelete, onResetScores, on
   const [tagMode, setTagMode] = useState<"any" | "all">("any");
   const [filter, setFilter] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
+  // Озвучка подобрала тайское написание, но не уверена, что это то самое слово
+  const [doubt, setDoubt] = useState<(ThaiGuess & { id: number }) | null>(null);
   const [delId, setDelId] = useState<number | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   // Выбор слов для массовых тегов. Выбор не сбрасывается поиском, фильтром и «Показать ещё»
@@ -512,7 +516,17 @@ export function Dictionary({ words, onAdd, onUpdate, onDelete, onResetScores, on
               <li key={w.id} className="editable" title="Нажмите, чтобы изменить" onClick={() => startEdit(w)}>
                 <span className="w">
                   {w.word}
-                  <SpeakButton id={w.id} onThai={w.thai ? undefined : (thai) => onUpdate(w.id, { word: w.word, translation: w.translation, english: w.english, thai })} />
+                  <SpeakButton
+                    id={w.id}
+                    onThai={
+                      w.thai
+                        ? undefined
+                        : (g) => {
+                            if (g.sure) onUpdate(w.id, { word: w.word, translation: w.translation, english: w.english, thai: g.thai });
+                            setDoubt(hasDoubt(w.word, g) ? { id: w.id, ...g } : null);
+                          }
+                    }
+                  />
                   {w.thai && <span className="thai">{w.thai}</span>}
                 </span>
                 <span className="t">
@@ -547,6 +561,13 @@ export function Dictionary({ words, onAdd, onUpdate, onDelete, onResetScores, on
                     <button className="icon" title="Удалить" onClick={() => setDelId(w.id)}>✕</button>
                   )}
                 </span>
+                {doubt?.id === w.id && (doubt.sure ? hasDoubt(w.word, doubt) : !w.thai) && (
+                  <ThaiDoubt
+                    word={w.word}
+                    guess={doubt}
+                    onDismiss={() => setDoubt(null)}
+                  />
+                )}
               </li>
             ),
           )}

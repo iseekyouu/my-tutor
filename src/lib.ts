@@ -131,3 +131,28 @@ export function isCorrect(given: string, answer: string | string[], strictTones:
     .filter((a) => a.trim())
     .some((a) => variants(a).some((v) => normalize(v, strictTones) === g) || normalize(a, strictTones) === g);
 }
+
+/**
+ * Тайский текст, подобранный сервером: как читается, уверен ли сервер, что это то самое слово,
+ * и введённая транслитерация, исправленная по произношению (тоны, долгота гласных).
+ */
+export type ThaiGuess = {
+  thai: string;
+  reading: string;
+  sure: boolean;
+  corrected: string;
+  /** Ответила полноценная модель — исправлению слова можно верить (запасная lite тоны путает) */
+  checked: boolean;
+};
+
+const norm = (s: string) => s.normalize("NFC").trim().toLowerCase().replace(/\s+/g, " ");
+
+/** Чем предложить заменить слово ("" — нечем или слово и так верное) */
+export function fixFor(word: string, g: ThaiGuess): string {
+  // Уверенно — исправленное слово; под сомнением — как читается подобранное тайское
+  const fix = (g.sure ? g.corrected : g.reading || g.corrected).trim();
+  return fix && norm(fix) !== norm(word) ? fix : "";
+}
+
+/** Есть о чём сказать: написание под сомнением или слово записано неточно */
+export const hasDoubt = (word: string, g: ThaiGuess) => !g.sure || (g.checked && !!fixFor(word, g));

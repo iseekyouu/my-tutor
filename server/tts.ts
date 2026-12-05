@@ -6,7 +6,7 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, renameSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { suggestThai } from "./gemini";
+import { suggestThai, type ThaiGuess } from "./gemini";
 
 const THAI = /[\u0E00-\u0E7F]/; // тайский блок Unicode
 const UA = { "User-Agent": "Mozilla/5.0" };
@@ -16,15 +16,22 @@ const first = (s: string) => s.split(/[,;/]/)[0].trim();
 
 export type SpeakSource = { word: string; thai: string; english: string; translation: string };
 
+/**
+ * Что озвучиваем: тайский текст и насколько он надёжен.
+ * sure — написание из словаря или Gemini подтвердил, что слово звучит как введённое;
+ * иначе (Gemini сомневается, или текст — перевод значения через Google) его не стоит сохранять молча.
+ */
+export type SpokenThai = { thai: string; reading: string; sure: boolean; corrected: string; checked: boolean };
+
 // Полученный тайский текст — в памяти до перезапуска: повторные нажатия не тратят лимит Gemini
-const cache = new Map<string, string>();
+const cache = new Map<string, SpokenThai>();
 const CACHE_MAX = 1000;
-const inFlight = new Map<string, Promise<string | null>>();
+const inFlight = new Map<string, Promise<SpokenThai | null>>();
 
 /** Тайский текст для озвучки: тайское написание, само слово (если оно тайскими буквами), иначе подсказка Gemini / перевод. */
-export async function thaiText(w: SpeakSource): Promise<string | null> {
-  if (w.thai.trim()) return w.thai.trim();
-  if (THAI.test(w.word)) return w.word;
+export async function thaiText(w: SpeakSource): Promise<SpokenThai | null> {
+  if (w.thai.trim()) return { thai: w.thai.trim(), reading: "", sure: true, corrected: "", checked: false };
+  if (THAI.test(w.word)) return { thai: w.word, reading: "", sure: true, corrected: "", checked: false };
   const key = [w.word, w.english, w.translation].map((s) => s.trim().toLowerCase()).join("\n");
   const cached = cache.get(key);
   if (cached) return cached;
@@ -32,18 +39,21 @@ export async function thaiText(w: SpeakSource): Promise<string | null> {
   const running = inFlight.get(key);
   if (running) return running;
 
-  const job = (async () => {
-    let th: string | null = null;
+  const job = (async (): Promise<SpokenThai | null> => {
+    let res: SpokenThai | null = null;
     try {
-      th = await suggestThai(w);
+      const g: ThaiGuess = await suggestThai(w);
+      res = { thai: g.thai, reading: g.reading, sure: g.matches, corrected: g.corrected, checked: g.checked };
     } catch {
-      th = await googleTranslate(w).catch(() => null);
+      // Перевод значения не учитывает само слово — только для звука, не для сохранения
+      const th = await googleTranslate(w).catch(() => null);
+      res = th ? { thai: th, reading: "", sure: false, corrected: "", checked: false } : null;
     }
-    if (th) {
+    if (res) {
       if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value!);
-      cache.set(key, th);
+      cache.set(key, res);
     }
-    return th;
+    return res;
   })();
   inFlight.set(key, job);
   try {
