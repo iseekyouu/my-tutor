@@ -292,7 +292,7 @@ export function Training({ queue, settings, onFinish, onUpdate }: Props) {
           <ToneInput
             ref={inputRef}
             className={phase.kind === "answered" ? (phase.success ? "is-ok" : "is-bad") : ""}
-            value={phase.kind === "answered" && phase.success ? "Верно!" : answer}
+            value={phase.kind === "answered" && phase.success ? expected : answer}
             onChange={setAnswer}
             onEnter={() => (phase.kind === "ask" ? settle(false) : next())}
             placeholder={foreign ? "Перевод (рус. или англ.)…" : "Слово…"}
@@ -304,7 +304,8 @@ export function Training({ queue, settings, onFinish, onUpdate }: Props) {
         )}
 
         {/* Верный ответ — только зелёная рамка у поля и сразу дальше: кнопки остаются
-            на месте, но неактивны, чтобы экран не прыгал; в поле — «Верно!» */}
+            на месте, но неактивны, чтобы экран не прыгал; в поле — правильный вариант из словаря
+            (слово с тонами или перевод), чтобы увидеть написание */}
         {phase.kind === "ask" || phase.success ? (
           <div className="buttons before-answer">
             {/* Один ряд: значок «Показать ответ» | «Проверить» | значок «Знаю» */}
