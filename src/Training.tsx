@@ -104,6 +104,8 @@ export function Training({ queue, settings, onFinish, onUpdate }: Props) {
   const [phase, setPhase] = useState<Phase>({ kind: "ask" });
   const [results, setResults] = useState<Result[]>([]);
   const [editing, setEditing] = useState(false);
+  // Правка из подсказки: в поля — предложенное написание вместо записанного
+  const [editInit, setEditInit] = useState<{ word: string; thai: string } | null>(null);
   // Озвучка подобрала тайское написание, но не уверена, что это то самое слово
   const [doubt, setDoubt] = useState<(ThaiGuess & { id: number }) | null>(null);
   // Перевод → слово, ответ неверный: правильное слово можно перепечатать — для запоминания, на счёт не влияет
@@ -114,6 +116,10 @@ export function Training({ queue, settings, onFinish, onUpdate }: Props) {
   const inputRef = useRef<ToneInputHandle>(null);
   const nextRef = useRef<HTMLButtonElement>(null);
   const lockedUntil = useRef(0);
+  const openEditor = (init: { word: string; thai: string } | null = null) => {
+    setEditInit(init);
+    setEditing(true);
+  };
   const closeEditor = () => {
     setEditing(false);
     lockedUntil.current = Date.now() + AFTER_EDIT_LOCK_MS;
@@ -167,6 +173,7 @@ export function Training({ queue, settings, onFinish, onUpdate }: Props) {
     const success = !revealed && isCorrect(answer, acceptedOf(current), settings.strictTones);
     const list = [...results, { word: current, success, given: answer, revealed }];
     setResults(list);
+    setEditing(false); // правка до ответа (только слово и тайское) — закрыть
     setPhase({ kind: "answered", success, revealed });
   }
 
@@ -217,13 +224,15 @@ export function Training({ queue, settings, onFinish, onUpdate }: Props) {
         setDoubt(hasDoubt(current.word, g) ? { id: current.id, ...g } : null);
       };
   // Сомнительное написание — пока не сохранено; подсказка исправления — пока слово не поменяли
-  const doubtNow = doubt?.id === current.id && (doubt.sure ? hasDoubt(current.word, doubt) : !current.thai) && (
+  const doubtNow = !editing && doubt?.id === current.id && (doubt.sure ? hasDoubt(current.word, doubt) : !current.thai) && (
     <ThaiDoubt
       word={current.word}
       guess={doubt}
       onDismiss={() => setDoubt(null)}
+      onFix={(fix) => openEditor({ word: fix.word, thai: current.thai || fix.thai })}
     />
   );
+  const editorWord = editInit ? { ...current, ...editInit } : current;
 
   function next(final = results) {
     setEditing(false);
@@ -258,7 +267,10 @@ export function Training({ queue, settings, onFinish, onUpdate }: Props) {
           {/* перевод → слово: комментарий (контекст) помогает понять, какое слово нужно */}
           {!foreign && current.note && <div className="note">{current.note}</div>}
         </div>
-        {foreign && doubtNow}
+        {/* до ответа — правка только слова и тайского: перевод не показываем, это ответ */}
+        {foreign && (editing && phase.kind === "ask" ? (
+          <WordEditor word={editorWord} focusWord brief onSave={saveEdit} onCancel={closeEditor} />
+        ) : doubtNow)}
 
         {retyping ? (
           // Неверно (перевод → слово): поле снова открыто — перепечатать правильное слово по желанию
@@ -320,7 +332,7 @@ export function Training({ queue, settings, onFinish, onUpdate }: Props) {
             </div>
             {!foreign && doubtNow}
             {editing ? (
-              <WordEditor word={current} focusWord={!foreign} onSave={saveEdit} onCancel={closeEditor} />
+              <WordEditor word={editorWord} focusWord={!foreign || !!editInit} onSave={saveEdit} onCancel={closeEditor} />
             ) : (
               <div className="buttons after-answer">
                 {/* Один ряд, как до ответа: значок «Засчитать» | «Дальше» | значок «Изменить».
@@ -335,7 +347,7 @@ export function Training({ queue, settings, onFinish, onUpdate }: Props) {
                 <button ref={nextRef} className="primary next-btn" onClick={guard(() => next())}>
                   {index + 1 >= queue.length ? "Результаты" : "Дальше"}<span className="kbd-hint"> ↵</span>
                 </button>
-                <button className="btn-icon edit-btn" onClick={guard(() => setEditing(true))} title="Изменить слово или дописать вариант перевода — сохранится в словарь" aria-label="Изменить">
+                <button className="btn-icon edit-btn" onClick={guard(() => openEditor())} title="Изменить слово или дописать вариант перевода — сохранится в словарь" aria-label="Изменить">
                   <Icon name="pencil" />
                 </button>
               </div>
@@ -351,12 +363,14 @@ type EditorProps = {
   word: Word;
   /** Курсор сразу в поле слова (иначе — в переводы) */
   focusWord: boolean;
+  /** Только слово и тайское написание — правка до ответа, перевод не раскрываем */
+  brief?: boolean;
   onSave: (item: NewWord) => Promise<boolean>;
   onCancel: () => void;
 };
 
 /** Правка слова прямо в тесте: Enter — сохранить, Esc — отмена. */
-function WordEditor({ word, focusWord, onSave, onCancel }: EditorProps) {
+function WordEditor({ word, focusWord, brief, onSave, onCancel }: EditorProps) {
   const [w, setW] = useState(word.word);
   const [th, setTh] = useState(word.thai);
   const [en, setEn] = useState(word.english);
@@ -379,9 +393,13 @@ function WordEditor({ word, focusWord, onSave, onCancel }: EditorProps) {
       <ThaiFillButton word={w} thai={th} english={en} translation={tr} onFill={setTh}>
         <ToneInput value={th} onChange={setTh} onEnter={save} placeholder="ไทย — тайское написание" tones={false} />
       </ThaiFillButton>
-      <ToneInput value={en} onChange={setEn} onEnter={save} placeholder="English (варианты через запятую)" tones={false} autoFocus={!focusWord} />
-      <ToneInput value={tr} onChange={setTr} onEnter={save} placeholder="Перевод (рус., варианты через запятую)" tones={false} />
-      <ToneInput value={nt} onChange={setNt} onEnter={save} placeholder="Комментарий: произношение, контекст" tones={false} />
+      {!brief && (
+        <>
+          <ToneInput value={en} onChange={setEn} onEnter={save} placeholder="English (варианты через запятую)" tones={false} autoFocus={!focusWord} />
+          <ToneInput value={tr} onChange={setTr} onEnter={save} placeholder="Перевод (рус., варианты через запятую)" tones={false} />
+          <ToneInput value={nt} onChange={setNt} onEnter={save} placeholder="Комментарий: произношение, контекст" tones={false} />
+        </>
+      )}
       <div className="buttons">
         <button className="primary" onClick={save} disabled={!valid || saving}>{saving ? "Сохраняю…" : "Сохранить ↵"}</button>
         <button onClick={onCancel}>Отмена</button>

@@ -566,6 +566,12 @@ export function Dictionary({ words, onAdd, onUpdate, onDelete, onResetScores, on
                     word={w.word}
                     guess={doubt}
                     onDismiss={() => setDoubt(null)}
+                    onFix={(fix) => {
+                      startEdit(w);
+                      setEditWord(fix.word);
+                      setEditTh(w.thai || fix.thai);
+                      setDoubt(null);
+                    }}
                   />
                 )}
               </li>

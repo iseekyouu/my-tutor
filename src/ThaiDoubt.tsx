@@ -7,14 +7,16 @@ type Props = {
   guess: ThaiGuess;
   /** Закрыть подсказку */
   onDismiss: () => void;
+  /** Открыть правку слова; в поля — предложенное написание */
+  onFix?: (suggest: { word: string; thai: string }) => void;
 };
 
 /**
- * Подсказка под словом — только сообщает, ничего не меняет (исправить можно в редакторе слова):
+ * Подсказка под словом — сама ничего не меняет; «Исправить» открывает правку слова с предложенным написанием:
  * — тайское написание подобрано уверенно, но слово записано неточно — «Возможно, вы имели в виду: mòt»;
  * — Gemini выбрал слово, которое звучит иначе, или это просто перевод значения — предупреждение.
  */
-export function ThaiDoubt({ word, guess, onDismiss }: Props) {
+export function ThaiDoubt({ word, guess, onDismiss, onFix }: Props) {
   const reading = guess.reading.trim();
   const fix = fixFor(word, guess);
   const meant = fix && (
@@ -34,9 +36,17 @@ export function ThaiDoubt({ word, guess, onDismiss }: Props) {
           <>⚠ <span className="th">{guess.thai}</span> — перевод значения, не проверено, что это слово «{word}».</>
         )}
       </span>
-      <button type="button" className="small link" onClick={onDismiss}>
-        Скрыть
-      </button>
+      {/* обычные кнопки, не ссылки — на телефоне по мелким не попасть */}
+      <span className="thai-doubt-actions">
+        {onFix && (
+          <button type="button" onClick={() => onFix({ word: fix || word, thai: guess.thai })}>
+            Исправить
+          </button>
+        )}
+        <button type="button" onClick={onDismiss}>
+          Скрыть
+        </button>
+      </span>
     </span>
   );
 }
