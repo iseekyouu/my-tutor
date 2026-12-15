@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { openDb } from "./db";
 import { plainLatin } from "./gemini";
-import { fixFor, hasDoubt, isCorrect, parseBulk } from "../src/lib";
+import { completionsFrom, fixFor, hasDoubt, isCorrect, parseBulk, searchKey, suggest, tokenAt } from "../src/lib";
 
 describe("db", () => {
   test("добавление, правка, удаление", () => {
@@ -173,11 +173,38 @@ describe("озвучка", () => {
       expect(await thaiText({ word: "mot-3", thai: "", english: "finish", translation: "" })).toMatchObject({ thai: "หมด", checked: false });
       expect(asked).toEqual(["gemini-flash-latest", "gemini-flash-lite-latest"]);
     });
+    test("flash завис — не ждём, отвечает lite", async () => {
+      const { thaiText } = await import("./tts");
+      process.env.GEMINI_TIMEOUT_MS = "50";
+      try {
+        globalThis.fetch = (async (url: string, init: RequestInit) =>
+          String(url).includes("flash-lite")
+            ? Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ thai: "เบื่อ", reading: "bùea", matches: false, corrected: "bùea" }) }] } }] })
+            : new Promise((_, reject) => init.signal?.addEventListener("abort", () => reject(init.signal?.reason)))) as any;
+        expect(await thaiText({ word: "bêua-2", thai: "", english: "", translation: "скучно" })).toMatchObject({ thai: "เบื่อ", reading: "bùea", sure: false, checked: false });
+      } finally {
+        delete process.env.GEMINI_TIMEOUT_MS;
+      }
+    });
     test("Gemini недоступен — перевод значения через Google только для звука", async () => {
       const { thaiText } = await import("./tts");
       globalThis.fetch = (async (url: string) =>
         String(url).includes("generativelanguage") ? new Response("", { status: 503 }) : Response.json([[["เสร็จ", "finish"]]])) as any;
       expect(await thaiText({ word: "mot-2", thai: "", english: "finish", translation: "" })).toEqual({ thai: "เสร็จ", reading: "", sure: false, corrected: "", checked: false });
+    });
+    test("запасной подбор не запоминается — в следующий раз снова спрашиваем Gemini", async () => {
+      const { thaiText } = await import("./tts");
+      let geminiUp = false;
+      globalThis.fetch = (async (url: string) =>
+        String(url).includes("generativelanguage")
+          ? geminiUp
+            ? Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ thai: "เบื่อ", reading: "bèua", matches: true, corrected: "bèua" }) }] } }] })
+            : new Response("", { status: 503 })
+          : Response.json([[["เบื่อ", "bored"]]])) as any;
+      const w = { word: "bêua-1", thai: "", english: "bored", translation: "" };
+      expect(await thaiText(w)).toMatchObject({ sure: false, reading: "" });
+      geminiUp = true;
+      expect(await thaiText(w)).toMatchObject({ sure: true, reading: "bèua", corrected: "bèua" });
     });
   });
   test("тайское написание сохраняется; правка без него его не стирает", () => {
@@ -376,6 +403,20 @@ describe("звуки на диске", () => {
     expect(calls).toBe(1); // в Google второй раз не ходили
   });
 
+  test("очистка: удаляются старые звуки, которых нет у слов; свежие и нужные остаются", async () => {
+    const fs = require("fs");
+    const { speech, audioPath, pruneAudio } = await import("./tts");
+    for (const t of ["หมด", "เบื่อ", "เสร็จ"]) await speech(t);
+    const old = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+    fs.utimesSync(audioPath("หมด"), old, old);
+    fs.utimesSync(audioPath("เบื่อ"), old, old);
+    // หมด — у слова, เบื่อ — ни у кого и старый, เสร็จ — ни у кого, но свежий
+    expect(pruneAudio([" หมด ", "", "wan jan"])).toBe(1);
+    expect(fs.existsSync(audioPath("หมด"))).toBe(true);
+    expect(fs.existsSync(audioPath("เบื่อ"))).toBe(false);
+    expect(fs.existsSync(audioPath("เสร็จ"))).toBe(true);
+  });
+
   test("другое тайское написание — другой файл", async () => {
     const { speech, audioPath } = await import("./tts");
     expect(audioPath("น้ำ")).not.toBe(audioPath("น้ำร้อน"));
@@ -407,7 +448,44 @@ describe("подсказка исправления слова", () => {
   });
   test("написание под сомнением — всегда подсказка; замена — исправленное или чтение", () => {
     expect(hasDoubt("aroi", g({ sure: false, reading: "phèt" }))).toBe(true);
+    // Тайское из перевода (Gemini не ответил, прочтения нет) — предложить нечего
+    expect(hasDoubt("bêua", g({ sure: false, reading: "", checked: false }))).toBe(false);
     expect(fixFor("aroi", g({ sure: false, reading: "phèt" }))).toBe("phèt");
     expect(fixFor("aroi", g({ sure: false, reading: "phèt", corrected: "phet" }))).toBe("phèt");
+  });
+});
+
+describe("поиск и подсказки слов", () => {
+  const dict = completionsFrom([
+    { word: "kráng", translation: "раз", english: "" },
+    { word: "baang kráng", translation: "иногда", english: "" },
+    { word: "gin khâao", translation: "есть", english: "" },
+    { word: "khâao", translation: "рис", english: "" },
+    { word: "khun òk jàak bâan rêu yang", translation: "ты вышел?", english: "" },
+  ]);
+
+  test("поиск без тонов, русский и тайский как есть", () => {
+    expect(searchKey("baang KRÁNG").includes(searchKey("krang"))).toBe(true);
+    expect(searchKey("йод ёж")).toBe("йод ёж");
+    expect(searchKey("gam-lang dii-jai").includes(searchKey("lang dii jai"))).toBe(true);
+    expect(searchKey("เข้าใจ")).toBe("เข้าใจ");
+  });
+
+  test("слова из фраз — отдельно, без повторов; перевод — у слов-записей", () => {
+    expect(dict.filter((c) => c.text === "kráng")).toEqual([{ text: "kráng", hint: "раз" }]);
+    expect(dict.find((c) => c.text === "baang")).toEqual({ text: "baang", hint: "" });
+  });
+
+  test("набираемое слово — до курсора, после пробела", () => {
+    expect(tokenAt("gin kh", 6)).toEqual({ start: 4, token: "kh" });
+    expect(tokenAt("gin ", 4)).toEqual({ start: 4, token: "" });
+  });
+
+  test("по началу, без тонов; точное совпадение — без подсказок", () => {
+    expect(suggest("kh", dict).map((c) => c.text)).toEqual(["khâao", "khun"]);
+    expect(suggest("krang", dict).map((c) => c.text)).toEqual(["kráng"]);
+    expect(suggest("kráng", dict)).toEqual([]);
+    expect(suggest("", dict)).toEqual([]);
+    expect(suggest("ang", dict)).toEqual([]);
   });
 });

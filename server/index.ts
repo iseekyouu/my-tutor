@@ -2,7 +2,7 @@ import index from "../index.html";
 import { openDb, type NewWord, type ResultInput } from "./db";
 import { applyPendingImport } from "./import";
 import { suggestThai, ThaiError } from "./gemini";
-import { speech, thaiText, type SpeakSource, type SpokenThai } from "./tts";
+import { pruneAudio, speech, thaiText, type SpeakSource, type SpokenThai } from "./tts";
 
 const dbPath = process.env.DB_PATH ?? "data.db";
 applyPendingImport(dbPath); // bun run deploy --with-db: подменить базу загруженной
@@ -201,6 +201,15 @@ const server = Bun.serve({
 });
 
 console.log(`Словарик: ${server.url}  (база: ${process.env.DB_PATH ?? "data.db"})`);
+
+// Раз в сутки (и при запуске — после деплоя) — удалить звуки, которые больше не нужны ни одному слову
+function cleanAudio() {
+  // Озвучивается тайское написание, а у слова, записанного тайскими буквами, — само слово
+  const removed = pruneAudio(db.list().flatMap((w) => [w.thai, w.word]));
+  if (removed) console.log(`Удалено ненужных звуков: ${removed}`);
+}
+cleanAudio();
+setInterval(cleanAudio, 24 * 60 * 60 * 1000).unref();
 
 process.on("SIGINT", () => {
   db.close();

@@ -14,7 +14,8 @@ type Props = {
 /**
  * Подсказка под словом — сама ничего не меняет; «Исправить» открывает правку слова с предложенным написанием:
  * — тайское написание подобрано уверенно, но слово записано неточно — «Возможно, вы имели в виду: mòt»;
- * — Gemini выбрал слово, которое звучит иначе, или это просто перевод значения — предупреждение.
+ * — Gemini выбрал слово, которое звучит иначе, — предупреждение.
+ * Тайское взято просто из перевода (Gemini не ответил) — подсказки нет (см. hasDoubt).
  */
 export function ThaiDoubt({ word, guess, onDismiss, onFix }: Props) {
   const reading = guess.reading.trim();
@@ -30,10 +31,8 @@ export function ThaiDoubt({ word, guess, onDismiss, onFix }: Props) {
       <span className="thai-doubt-text">
         {guess.sure ? (
           meant
-        ) : reading ? (
-          <>⚠ <span className="th">{guess.thai}</span> читается «{reading}» — не похоже на «{word}».{fix !== reading && meant}</>
         ) : (
-          <>⚠ <span className="th">{guess.thai}</span> — перевод значения, не проверено, что это слово «{word}».</>
+          <>⚠ <span className="th">{guess.thai}</span> читается «{reading}» — не похоже на «{word}».{fix !== reading && meant}</>
         )}
       </span>
       {/* обычные кнопки, не ссылки — на телефоне по мелким не попасть */}

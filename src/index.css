@@ -155,7 +155,16 @@ button.tag:hover:not(:disabled) { background: var(--accent); color: #fff; }
 /* поле с тонами */
 .translations { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .tone-input { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.tone-row { display: flex; gap: 6px; }
+.tone-row { display: flex; gap: 6px; position: relative; }
+/* Подсказки слов из словаря — поверх таблицы тонов */
+.completions {
+  position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 20; margin: 0; padding: 4px 0; list-style: none;
+  background: var(--card); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 6px 20px rgb(0 0 0 / 0.15);
+}
+.completions li { display: flex; align-items: baseline; gap: 10px; padding: 10px 12px; cursor: pointer; }
+.completions li.active, .completions li:hover { background: var(--accent-2); }
+.completion-word { font-weight: 600; white-space: nowrap; }
+.completion-hint { color: var(--muted); font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .tone-row input { flex: 1; min-width: 0; }
 .tone-toggle { padding: 0 10px; font-size: 13px; color: var(--muted); }
 .tone-toggle.active { background: var(--accent-2); color: var(--accent); border-color: var(--accent); }

@@ -76,7 +76,7 @@ export async function suggestThai(q: ThaiQuery): Promise<ThaiGuess> {
   for (const [i, m] of models.entries()) {
     model = m;
     res = await ask(m, key, q).catch(() => null);
-    // Лимит, перегрузка, нет такой модели — пробуем следующую
+    // Не дождались, лимит, перегрузка, нет такой модели — пробуем следующую
     const retry = !res || res.status === 429 || res.status === 404 || res.status >= 500;
     if (!retry || i === models.length - 1) break;
   }
@@ -86,9 +86,16 @@ export async function suggestThai(q: ThaiQuery): Promise<ThaiGuess> {
   return { ...parse(await res.json().catch(() => null)), checked: !model.includes("lite") };
 }
 
+/**
+ * Сколько ждать ответа модели. Перегруженный flash иногда не отказывает сразу, а держит запрос
+ * минуту — тогда переходим к lite. Вместе со звуком укладываемся в 30 с (idleTimeout сервера).
+ */
+const TIMEOUT_MS = (model: string) => Number(process.env.GEMINI_TIMEOUT_MS) || (model.includes("lite") ? 10_000 : 12_000);
+
 function ask(model: string, key: string, q: ThaiQuery): Promise<Response> {
   return fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
     method: "POST",
+    signal: AbortSignal.timeout(TIMEOUT_MS(model)),
     headers: { "Content-Type": "application/json", "x-goog-api-key": key },
     body: JSON.stringify({
       contents: [{ role: "user", parts: [{ text: prompt(q) }] }],

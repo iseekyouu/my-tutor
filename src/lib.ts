@@ -118,6 +118,59 @@ function normalize(s: string, strictTones: boolean): string {
     .normalize("NFC");
 }
 
+/**
+ * Ключ для поиска по словарю без учёта тонов и дефисов: «krang» находит «kráng», «dii jai» — «dii-jai».
+ * Знаки снимаются только с латинских букв — «й» и «ё» в русском остаются собой.
+ */
+export const searchKey = (s: string) =>
+  s
+    .normalize("NFD")
+    .toLowerCase()
+    .replace(/(\p{Script=Latin})\p{M}+/gu, "$1")
+    .replace(/[-–—\s]+/g, " ") // дефис и пробел — одно и то же: «dii jai» находит «dii-jai»
+    .normalize("NFC");
+
+/** Подсказка при вводе слова: слово из словаря и, если оно есть отдельной записью, его перевод */
+export type Completion = { text: string; hint: string };
+
+// Границы слов в транслитерации: пробелы и знаки препинания (дефис — часть слова)
+const WORD_SEP = /[\s,;.!?()«»"]+/;
+
+/** Отдельные слова из записей словаря (и из фраз) — без повторов; перевод — у слов-записей. */
+export function completionsFrom(words: Pick<Word, "word" | "translation" | "english">[]): Completion[] {
+  const hints = new Map(words.map((w) => [w.word.trim().normalize("NFC"), meaning(w)]));
+  const seen = new Set<string>();
+  const out: Completion[] = [];
+  for (const w of words)
+    for (const part of w.word.normalize("NFC").split(WORD_SEP)) {
+      if (!part || seen.has(part)) continue;
+      seen.add(part);
+      out.push({ text: part, hint: hints.get(part) ?? "" });
+    }
+  return out;
+}
+
+/** Слово, которое сейчас набирается: от последнего пробела (знака) до курсора. */
+export function tokenAt(value: string, caret: number): { start: number; token: string } {
+  const before = value.slice(0, caret);
+  const m = before.match(/[^\s,;.!?()«»"]*$/);
+  const token = m ? m[0] : "";
+  return { start: caret - token.length, token };
+}
+
+/**
+ * Подсказки к набираемому слову: начинаются с него без учёта тонов и регистра.
+ * Набранное уже точно совпадает со словом из словаря — подсказок нет.
+ */
+export function suggest(token: string, all: Completion[], limit = 5): Completion[] {
+  const t = searchKey(token);
+  if (!t || all.some((c) => c.text === token.normalize("NFC"))) return [];
+  return all
+    .filter((c) => searchKey(c.text).startsWith(t))
+    .sort((a, b) => Number(!a.hint) - Number(!b.hint) || a.text.length - b.text.length || a.text.localeCompare(b.text))
+    .slice(0, limit);
+}
+
 /** Варианты правильного ответа: «дом, здание» или «дом / здание» или «дом; здание». */
 export function variants(answer: string): string[] {
   return answer.split(/[,;/]/).map((s) => s.trim()).filter(Boolean);
@@ -155,4 +208,9 @@ export function fixFor(word: string, g: ThaiGuess): string {
 }
 
 /** Есть о чём сказать: написание под сомнением или слово записано неточно */
-export const hasDoubt = (word: string, g: ThaiGuess) => !g.sure || (g.checked && !!fixFor(word, g));
+/**
+ * Есть что сказать пользователю: Gemini прочитал подобранное тайское иначе, чем записано слово,
+ * или подсказал, как записать слово точнее. Тайское взято просто из перевода (Gemini не ответил,
+ * прочтения нет) — предложить нечего, подсказку не показываем.
+ */
+export const hasDoubt = (word: string, g: ThaiGuess) => (!g.sure && !!g.reading.trim()) || (g.checked && !!fixFor(word, g));

@@ -5,7 +5,7 @@ import { TagInput } from "./TagInput";
 import { ThaiFillButton } from "./ThaiFillButton";
 import { ThaiDoubt } from "./ThaiDoubt";
 import { hasDoubt, type ThaiGuess } from "./lib";
-import { cleanTags, meaning, parseBulk, wordKey, type NewWord, type Settings, type Word } from "./lib";
+import { cleanTags, completionsFrom, meaning, parseBulk, searchKey, wordKey, type NewWord, type Settings, type Word } from "./lib";
 import { thaiLastOnTab } from "./tabOrder";
 
 type Props = {
@@ -95,14 +95,17 @@ export function Dictionary({ words, onAdd, onUpdate, onDelete, onResetScores, on
     return [...counts].sort(([a], [b]) => a.localeCompare(b, "ru"));
   }, [words]);
   const tagNames = allTags.map(([t]) => t);
+  // Подсказки при добавлении: слова словаря, в том числе из фраз
+  const completions = useMemo(() => completionsFrom(words), [words]);
   // Недавние теги: по словам от новых к старым (словарь отсортирован так с сервера)
   const recentTags = useMemo(() => [...new Set(words.flatMap((w) => w.tags))], [words]);
   // Выбранный тег мог исчезнуть (последнее слово удалили или переименовали тег)
   const activeTags = tagFilter.filter((t) => tagNames.includes(t));
   const excludedTags = tagExclude.filter((t) => tagNames.includes(t));
   const tagFiltered = activeTags.length + excludedTags.length > 0;
-  const q = filter.trim().toLowerCase();
-  const matchesSearch = (w: Word) => !q || [w.word, w.thai, w.translation, w.english, w.note, ...w.tags].some((s) => s.toLowerCase().includes(q));
+  // Без учёта тонов в транслитерации: «krang» находит «kráng»
+  const q = searchKey(filter.trim());
+  const matchesSearch = (w: Word) => !q || [w.word, w.thai, w.translation, w.english, w.note, ...w.tags].some((s) => searchKey(s).includes(q));
   const byTags = (inc: string[], exc: string[], mode: "any" | "all") =>
     words.filter((w) => {
       if (exc.some((t) => w.tags.includes(t))) return false;
@@ -346,7 +349,7 @@ export function Dictionary({ words, onAdd, onUpdate, onDelete, onResetScores, on
         <h2>Добавить слово</h2>
         <div className="add-form" onKeyDown={thaiLastOnTab}>
           <div className="translations">
-            <ToneInput ref={wordRef} value={word} onChange={setWord} placeholder="Слово (иностранное)" onEnter={() => thRef.current?.focus()} />
+            <ToneInput ref={wordRef} value={word} onChange={setWord} placeholder="Слово (иностранное)" onEnter={() => thRef.current?.focus()} completions={completions} />
             <ThaiFillButton word={word} thai={th} english={en} translation={tr} onFill={setTh}>
               <ToneInput ref={thRef} value={th} onChange={setTh} placeholder="ไทย — тайское написание" onEnter={() => enRef.current?.focus()} tones={false} />
             </ThaiFillButton>
