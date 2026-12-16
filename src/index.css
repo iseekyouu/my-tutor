@@ -198,6 +198,14 @@ button.tag:hover:not(:disabled) { background: var(--accent); color: #fff; }
 .words li.editable .item-actions { cursor: default; }
 .words li.editing { grid-template-columns: 1fr 1fr; align-items: start; }
 @media (max-width: 560px) { .words li.editing { grid-template-columns: 1fr; } }
+.words li.editing > .edit-done { grid-column: 1 / -1; display: flex; justify-content: flex-end; }
+/* Две колонки: «Закрыть» — в свободном месте под правой колонкой (переводы, теги короче
+   левой с таблицей тонов), строка правки не вытягивается вниз */
+@media (min-width: 561px) {
+  .words li.editing > .translations:first-of-type { grid-column: 1; grid-row: 1 / span 2; }
+  .words li.editing > .edit-done { grid-column: 2; grid-row: 2; align-self: end; }
+}
+.edit-done > button { min-width: 140px; }
 .words .w { font-size: 18px; font-weight: 500; overflow-wrap: anywhere; }
 .words .t { color: var(--muted); overflow-wrap: anywhere; }
 .words .score { font-size: 13px; color: var(--muted); }

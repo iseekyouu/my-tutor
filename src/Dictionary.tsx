@@ -514,6 +514,12 @@ export function Dictionary({ words, onAdd, onUpdate, onDelete, onResetScores, on
                   <ToneInput value={editNote} onChange={setEditNote} onEnter={saveEdit} placeholder="Комментарий: произношение, контекст" tones={false} />
                   <TagInput value={editTags} onChange={setEditTags} suggestions={tagNames} recent={recentTags} onEnter={saveEdit} />
                 </div>
+                {/* Сохранить и закрыть — без поиска, куда тапнуть мимо строки (неудобно на телефоне) */}
+                <div className="edit-done">
+                  <button type="button" className="primary" onClick={() => saveEdit(true)}>
+                    Закрыть
+                  </button>
+                </div>
               </li>
             ) : (
               <li key={w.id} className="editable" title="Нажмите, чтобы изменить" onClick={() => startEdit(w)}>
