@@ -5,7 +5,7 @@ import { TagInput } from "./TagInput";
 import { ThaiFillButton } from "./ThaiFillButton";
 import { ThaiDoubt } from "./ThaiDoubt";
 import { hasDoubt, type ThaiGuess } from "./lib";
-import { cleanTags, completionsFrom, meaning, parseBulk, searchKey, wordKey, type NewWord, type Settings, type Word } from "./lib";
+import { cleanTags, completionsFrom, HARD_STREAK, meaning, parseBulk, searchKey, wordKey, type NewWord, type Settings, type Word } from "./lib";
 import { thaiLastOnTab } from "./tabOrder";
 
 type Props = {
@@ -13,7 +13,6 @@ type Props = {
   onAdd: (items: NewWord[]) => Promise<number | null>; // сколько добавлено
   onUpdate: (id: number, item: NewWord) => Promise<Word | null>;
   onDelete: (id: number) => Promise<boolean>;
-  onResetScores: (ids: number[]) => Promise<boolean>;
   /** Добавить/убрать теги у многих слов */
   onBulkTags: (ids: number[], add: string[], remove: string[]) => Promise<boolean>;
   /** Начать тренировку по этим словам */
@@ -25,7 +24,7 @@ type Props = {
 /** Сколько слов списка показывать сразу и сколько добавляет «Показать ещё» */
 const PAGE = 25;
 
-export function Dictionary({ words, onAdd, onUpdate, onDelete, onResetScores, onBulkTags, onStart, settings, onSettings }: Props) {
+export function Dictionary({ words, onAdd, onUpdate, onDelete, onBulkTags, onStart, settings, onSettings }: Props) {
   const [word, setWord] = useState("");
   const [tr, setTr] = useState("");
   const [en, setEn] = useState("");
@@ -49,7 +48,6 @@ export function Dictionary({ words, onAdd, onUpdate, onDelete, onResetScores, on
   // Озвучка подобрала тайское написание, но не уверена, что это то самое слово
   const [doubt, setDoubt] = useState<(ThaiGuess & { id: number }) | null>(null);
   const [delId, setDelId] = useState<number | null>(null);
-  const [confirmReset, setConfirmReset] = useState(false);
   // Выбор слов для массовых тегов. Выбор не сбрасывается поиском, фильтром и «Показать ещё»
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<Set<number>>(new Set());
@@ -143,8 +141,8 @@ export function Dictionary({ words, onAdd, onUpdate, onDelete, onResetScores, on
     activeTags.join(tagMode === "all" ? " и " : " или "),
     excludedTags.length ? `без ${excludedTags.join(", ")}` : "",
   ].filter(Boolean).join(", ");
-  // Слова с ненулевыми счётчиками — их обнуляет «Сбросить счётчики» (с учётом тега)
-  const scored = toTrain.filter((w) => w.ok + w.fail > 0);
+  // Трудные слова (с учётом фильтра по тегам): ошибся и ещё не ответил верно HARD_STREAK раз подряд
+  const hard = toTrain.filter((w) => w.hard !== null);
   /** Уже существующее слово с таким же написанием (кроме exceptId). */
   const findDup = (text: string, exceptId?: number) => {
     const key = wordKey(text);
@@ -238,8 +236,6 @@ export function Dictionary({ words, onAdd, onUpdate, onDelete, onResetScores, on
             thai: typeof d?.thai === "string" ? d.thai : "",
             note: typeof d?.note === "string" ? d.note : "",
             tags: cleanTags(d?.tags),
-            ok: Number(d?.ok) || 0,
-            fail: Number(d?.fail) || 0,
           }))
           .filter((d) => d.word.trim() && (d.translation.trim() || d.english.trim()));
     } catch {
@@ -339,10 +335,17 @@ export function Dictionary({ words, onAdd, onUpdate, onDelete, onResetScores, on
             Учитывать тоны
           </label>
         </div>
-        <button className="start" onClick={() => onStart(toTrain)} disabled={!toTrain.length}>
-          Начать обучение {toTrain.length ? `(${toTrain.length})` : ""}
-          {tagFiltered && <span className="start-tag"> · {filterText}</span>}
-        </button>
+        <div className="start-row">
+          <button className="start" onClick={() => onStart(toTrain)} disabled={!toTrain.length}>
+            Начать обучение {toTrain.length ? `(${toTrain.length})` : ""}
+            {tagFiltered && <span className="start-tag"> · {filterText}</span>}
+          </button>
+          {hard.length > 0 && (
+            <button className="start hard" onClick={() => onStart(hard)} title={`Слова, где ошибся и ещё не ответил верно ${HARD_STREAK} раза подряд`}>
+              Трудные ({hard.length})
+            </button>
+          )}
+        </div>
       </section>
 
       <section className="card">
@@ -385,28 +388,6 @@ export function Dictionary({ words, onAdd, onUpdate, onDelete, onResetScores, on
         <div className="list-head">
           <h2>Словарь · {tagFiltered ? `${toTrain.length} из ${words.length}` : words.length}</h2>
           <div className="list-tools">
-            {scored.length > 0 &&
-              (confirmReset ? (
-                <button
-                  className="small danger"
-                  autoFocus
-                  onBlur={() => setConfirmReset(false)}
-                  onClick={async () => {
-                    await onResetScores(scored.map((w) => w.id));
-                    setConfirmReset(false);
-                  }}
-                >
-                  Сбросить у {scored.length}?
-                </button>
-              ) : (
-                <button
-                  className="link"
-                  title={tagFiltered ? `Обнулить успехи/неудачи у слов по фильтру: ${filterText}` : "Обнулить успехи/неудачи у всех слов"}
-                  onClick={() => setConfirmReset(true)}
-                >
-                  Сбросить счётчики
-                </button>
-              ))}
             {words.length > 0 &&
               (selecting ? (
                 <button className="link" onClick={stopSelecting}>Готово</button>
@@ -559,8 +540,12 @@ export function Dictionary({ words, onAdd, onUpdate, onDelete, onResetScores, on
                     </span>
                   )}
                 </span>
-                <span className="score" title="успехи / неудачи">
-                  {w.ok + w.fail > 0 && (<><b className="ok">{w.ok}</b>/<b className="bad">{w.fail}</b></>)}
+                <span className="score" title={w.hard !== null ? `Трудное слово: верно подряд ${w.hard} из ${HARD_STREAK} — потом уйдёт из трудных` : undefined}>
+                  {w.hard !== null && (
+                    <span className="hard-mark">
+                      {w.hard}/{HARD_STREAK}
+                    </span>
+                  )}
                 </span>
                 {/* Удаление не открывает правку */}
                 <span className="item-actions" onClick={(e) => e.stopPropagation()}>

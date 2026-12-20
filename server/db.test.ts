@@ -8,10 +8,10 @@ describe("db", () => {
     const db = openDb(":memory:");
     const [a, b] = db.add([
       { word: " สวัสดี ", translation: "привет" },
-      { word: "ม้า", translation: "лошадь", ok: 2, fail: 1 },
+      { word: "ม้า", translation: "лошадь" },
     ]);
     expect(a.word).toBe("สวัสดี");
-    expect(b.ok).toBe(2);
+    expect(b.hard).toBeNull();
     expect(db.list().map((w) => w.word)).toEqual(["ม้า", "สวัสดี"]);
 
     expect(db.update(a.id, { word: "สวัสดี", translation: "привет, здравствуй" })?.translation).toBe("привет, здравствуй");
@@ -25,25 +25,23 @@ describe("db", () => {
     expect(db.list()).toHaveLength(1);
   });
 
-  test("результаты тренировки копятся", () => {
+  test("трудное слово: ошибка — трудное; 3 раза подряд верно — уже нет; ошибка сбрасывает серию", () => {
     const db = openDb(":memory:");
-    const [w] = db.add([{ word: "แมว", translation: "кошка" }]);
-    db.saveResults([{ id: w.id, success: true }, { id: w.id, success: false }]);
-    const list = db.saveResults([{ id: w.id, success: true }]);
-    expect(list[0]).toMatchObject({ ok: 2, fail: 1 });
-  });
-});
-
-describe("сброс счётчиков", () => {
-  test("обнуляет только указанные слова", () => {
-    const db = openDb(":memory:");
-    const [a, b] = db.add([
-      { word: "náam", translation: "вода", ok: 3, fail: 2 },
-      { word: "maa", translation: "идти", ok: 1, fail: 1 },
-    ]);
-    const list = db.resetScores([a.id]);
-    expect(list.find((w) => w.id === a.id)).toMatchObject({ ok: 0, fail: 0 });
-    expect(list.find((w) => w.id === b.id)).toMatchObject({ ok: 1, fail: 1 });
+    const [w, other] = db.add([{ word: "แมว", translation: "кошка" }, { word: "หมา", translation: "собака" }]);
+    const hard = () => db.get(w.id)!.hard;
+    db.saveResults([{ id: w.id, success: true }]);
+    expect(hard()).toBeNull(); // верный ответ не делает слово трудным
+    db.saveResults([{ id: w.id, success: false }, { id: other.id, success: true }]);
+    expect(hard()).toBe(0);
+    expect(db.get(other.id)!.hard).toBeNull();
+    db.saveResults([{ id: w.id, success: true }]);
+    db.saveResults([{ id: w.id, success: true }]);
+    expect(hard()).toBe(2);
+    db.saveResults([{ id: w.id, success: false }]);
+    expect(hard()).toBe(0); // ошибка — серия с нуля
+    for (let i = 0; i < 3; i++) db.saveResults([{ id: w.id, success: true }]);
+    expect(hard()).toBeNull();
+    db.saveResults([{ id: 999, success: false }]); // удалённое во время теста слово — пропускается
   });
 });
 
@@ -296,22 +294,36 @@ describe("теги массово", () => {
 });
 
 describe("счётчики", () => {
-  test("старая база: ok/fail из колонок words переносятся в таблицу scores", () => {
+  test("старая база (ok/fail в колонках words): трудными становятся слова, где ошибок больше", () => {
     const { Database } = require("bun:sqlite");
     const path = `${require("os").tmpdir()}/slovarik-scores-${Date.now()}.db`;
     const old = new Database(path);
     old.run("CREATE TABLE words (id INTEGER PRIMARY KEY AUTOINCREMENT, word TEXT NOT NULL, translation TEXT NOT NULL, ok INTEGER NOT NULL DEFAULT 0, fail INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now')), english TEXT NOT NULL DEFAULT '', thai TEXT NOT NULL DEFAULT '')");
-    old.run("INSERT INTO words (word, translation, ok, fail) VALUES ('naam', 'вода', 3, 1), ('maa', 'идти', 0, 0)");
+    old.run("INSERT INTO words (word, translation, ok, fail) VALUES ('naam', 'вода', 3, 1), ('maa', 'идти', 0, 2)");
     old.close();
     const db = openDb(path);
-    expect(db.list().map((w) => [w.word, w.ok, w.fail])).toEqual([["maa", 0, 0], ["naam", 3, 1]]);
-    db.saveResults([{ id: 1, success: true }, { id: 2, success: false }, { id: 999, success: true }]);
-    expect(db.list().map((w) => [w.word, w.ok, w.fail])).toEqual([["maa", 0, 1], ["naam", 4, 1]]);
-    db.remove(1);
+    expect(db.list().map((w) => [w.word, w.hard])).toEqual([["maa", 0], ["naam", null]]);
     db.close();
     const check = new Database(path);
     expect(check.query("PRAGMA table_info(words)").all().some((c: any) => c.name === "ok" || c.name === "fail")).toBe(false);
-    expect(check.query("SELECT word_id, ok, fail FROM scores").all()).toEqual([{ word_id: 2, ok: 0, fail: 1 }]);
+    check.close();
+    require("fs").rmSync(path, { force: true });
+  });
+
+  test("база с таблицей scores: трудные — где ошибок больше, scores удаляется", () => {
+    const { Database } = require("bun:sqlite");
+    const path = `${require("os").tmpdir()}/slovarik-scores2-${Date.now()}.db`;
+    openDb(path).close(); // свежая схема
+    const old = new Database(path);
+    old.run("INSERT INTO words (word, translation) VALUES ('naam', 'вода'), ('maa', 'идти'), ('pai', 'идти туда')");
+    old.run("CREATE TABLE scores (word_id INTEGER PRIMARY KEY, ok INTEGER NOT NULL DEFAULT 0, fail INTEGER NOT NULL DEFAULT 0)");
+    old.run("INSERT INTO scores VALUES (1, 3, 1), (2, 1, 4), (3, 2, 2)");
+    old.close();
+    const db = openDb(path);
+    expect(db.list().map((w) => [w.word, w.hard])).toEqual([["pai", null], ["maa", 0], ["naam", null]]);
+    db.close();
+    const check = new Database(path);
+    expect(check.query("SELECT name FROM sqlite_master WHERE name = 'scores'").get()).toBeNull();
     check.close();
     require("fs").rmSync(path, { force: true });
   });

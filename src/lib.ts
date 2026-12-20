@@ -6,11 +6,13 @@ export type Word = {
   thai: string; // тайское написание ("" — нет), по нему озвучка
   note: string; // комментарий: как произносится на деле, где употребляется ("" — нет)
   tags: string[]; // теги-группы, в нижнем регистре
-  ok: number; // всего успехов
-  fail: number; // всего неудач
+  hard: number | null; // трудное: сколько раз подряд верно (0…HARD_STREAK-1); null — не трудное
 };
 
-export type NewWord = { word: string; translation?: string; english?: string; thai?: string; note?: string; tags?: string[]; ok?: number; fail?: number };
+/** Сколько раз подряд (в разных тренировках) ответить верно, чтобы слово перестало быть трудным */
+export const HARD_STREAK = 3;
+
+export type NewWord = { word: string; translation?: string; english?: string; thai?: string; note?: string; tags?: string[] };
 
 export type Direction = "foreign" | "native"; // что показываем
 export type Settings = { direction: Direction; strictTones: boolean };

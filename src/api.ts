@@ -33,7 +33,6 @@ export const api = {
   /** Добавить и/или убрать теги у многих слов сразу */
   bulkTags: (ids: number[], add: string[], remove: string[]) =>
     request<Word[]>("/api/words/tags", { method: "POST", body: JSON.stringify({ ids, add, remove }) }),
-  resetScores: (ids: number[]) => request<Word[]>("/api/reset", { method: "POST", body: JSON.stringify({ ids }) }),
   /** Тайское написание по транслитерации и переводу (Gemini) + исправленная транслитерация */
   suggestThai: (w: { word: string; english: string; translation: string }) =>
     request<{ thai: string; reading: string; matches: boolean; corrected: string; checked: boolean }>("/api/thai", { method: "POST", body: JSON.stringify(w) }),

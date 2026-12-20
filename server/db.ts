@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { cleanTags, wordKey } from "../src/lib";
+import { cleanTags, HARD_STREAK, wordKey } from "../src/lib";
 
 export type WordRow = {
   id: number;
@@ -9,12 +9,12 @@ export type WordRow = {
   thai: string; // тайское написание ("" — нет), по нему озвучка
   note: string; // комментарий: как произносится на деле, где употребляется ("" — нет)
   tags: string[];
-  ok: number;
-  fail: number;
+  /** Трудное слово: сколько раз подряд ответил верно (0–2); null — не трудное */
+  hard: number | null;
   created_at: string;
 };
 
-export type NewWord = { word: string; translation?: string; english?: string; thai?: string; note?: string; tags?: string[]; ok?: number; fail?: number };
+export type NewWord = { word: string; translation?: string; english?: string; thai?: string; note?: string; tags?: string[] };
 // Запросы слов собирают теги слова в JSON-массив
 type RawRow = Omit<WordRow, "tags"> & { tags: string };
 export type ResultInput = { id: number; success: boolean };
@@ -40,12 +40,11 @@ export function openDb(path: string) {
     PRIMARY KEY (word_id, tag_id)
   )`);
   db.run("CREATE INDEX IF NOT EXISTS word_tags_tag ON word_tags(tag_id)");
-  // Счётчики ответов — отдельно от общего словаря (дальше — свои у каждого пользователя).
-  // Строка появляется при первом ответе; нет строки — 0/0
-  db.run(`CREATE TABLE IF NOT EXISTS scores (
+  // Трудные слова — отдельно от общего словаря (дальше — свои у каждого пользователя).
+  // Ошибся — слово здесь, streak = 0; верно — streak + 1; HARD_STREAK раз подряд верно — строка удаляется
+  db.run(`CREATE TABLE IF NOT EXISTS hard (
     word_id INTEGER PRIMARY KEY REFERENCES words(id) ON DELETE CASCADE,
-    ok      INTEGER NOT NULL DEFAULT 0,
-    fail    INTEGER NOT NULL DEFAULT 0
+    streak  INTEGER NOT NULL DEFAULT 0
   )`);
 
   // Миграции: колонки, добавленные позже
@@ -94,21 +93,28 @@ export function openDb(path: string) {
     })();
   }
 
-  // Миграция: раньше счётчики были колонками words.ok / words.fail — переносим в scores
+  // Миграции счётчиков ok/fail (раньше — колонки words, потом таблица scores): трудными
+  // становятся слова, где ошибок больше, чем верных ответов; сами счётчики больше не нужны
   if (cols.some((c) => c.name === "ok")) {
     db.transaction(() => {
-      db.run("INSERT OR IGNORE INTO scores (word_id, ok, fail) SELECT id, ok, fail FROM words WHERE ok + fail > 0");
+      db.run("INSERT OR IGNORE INTO hard (word_id) SELECT id FROM words WHERE fail > ok");
       db.run("ALTER TABLE words DROP COLUMN ok");
       db.run("ALTER TABLE words DROP COLUMN fail");
     })();
   }
+  if (db.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'scores'").get()) {
+    db.transaction(() => {
+      db.run("INSERT OR IGNORE INTO hard (word_id) SELECT word_id FROM scores WHERE fail > ok");
+      db.run("DROP TABLE scores");
+    })();
+  }
 
-  // Теги слова — JSON-массив в порядке добавления; счётчики — из scores
-  const SELECT = `SELECT w.*, COALESCE(s.ok, 0) AS ok, COALESCE(s.fail, 0) AS fail, (
+  // Теги слова — JSON-массив в порядке добавления; трудное ли слово — из hard
+  const SELECT = `SELECT w.*, h.streak AS hard, (
       SELECT json_group_array(name) FROM (
         SELECT t.name FROM word_tags wt JOIN tags t ON t.id = wt.tag_id WHERE wt.word_id = w.id ORDER BY wt.rowid
       )
-    ) AS tags FROM words w LEFT JOIN scores s ON s.word_id = w.id`;
+    ) AS tags FROM words w LEFT JOIN hard h ON h.word_id = w.id`;
 
   const row = (r: RawRow | null): WordRow | null => {
     if (!r) return null;
@@ -132,12 +138,13 @@ export function openDb(path: string) {
       "UPDATE words SET word = $word, translation = $translation, english = $english, thai = COALESCE($thai, thai), note = COALESCE($note, note) WHERE id = $id RETURNING id",
     ),
     remove: db.query<null, { id: number }>("DELETE FROM words WHERE id = $id"),
-    reset: db.query<null, { id: number }>("DELETE FROM scores WHERE word_id = $id"),
-    // Прибавить к счётчикам; несуществующее слово (удалили во время теста) — пропускается
-    score: db.query<null, { id: number; ok: number; fail: number }>(
-      `INSERT INTO scores (word_id, ok, fail) SELECT id, $ok, $fail FROM words WHERE id = $id
-       ON CONFLICT (word_id) DO UPDATE SET ok = ok + excluded.ok, fail = fail + excluded.fail`,
+    // Ошибка — слово трудное, серия с нуля; несуществующее слово (удалили во время теста) — пропускается
+    miss: db.query<null, { id: number }>(
+      "INSERT INTO hard (word_id, streak) SELECT id, 0 FROM words WHERE id = $id ON CONFLICT (word_id) DO UPDATE SET streak = 0",
     ),
+    // Верно — у трудного слова серия + 1; набрал HARD_STREAK подряд — больше не трудное
+    hit: db.query<null, { id: number }>("UPDATE hard SET streak = streak + 1 WHERE word_id = $id"),
+    learned: db.query<null, { id: number; need: number }>("DELETE FROM hard WHERE word_id = $id AND streak >= $need"),
   };
 
   const clean = (s: string | undefined) => (s ?? "").trim().normalize("NFC");
@@ -170,10 +177,6 @@ export function openDb(path: string) {
           note: clean(w.note),
         })!;
         setTags(id, w.tags ?? []);
-        // Импорт из файла приносит счётчики с собой
-        const ok = Math.max(0, w.ok ?? 0);
-        const fail = Math.max(0, w.fail ?? 0);
-        if (ok + fail > 0) q.score.run({ id, ok, fail });
         created.push(get(id)!);
       }
       return created;
@@ -216,15 +219,15 @@ export function openDb(path: string) {
       return list();
     }),
 
-    /** Обнуляет счётчики успехов/неудач у этих слов; возвращает весь словарь. */
-    resetScores: db.transaction((ids: number[]) => {
-      for (const id of ids) q.reset.run({ id });
-      return list();
-    }),
-
-    /** Сохраняет итоги тренировки: +1 к ok или fail за каждый ответ. */
+    /** Сохраняет итоги тренировки: ошибка — слово трудное; HARD_STREAK раз подряд верно — уже нет. */
     saveResults: db.transaction((results: ResultInput[]) => {
-      for (const r of results) q.score.run({ id: r.id, ok: r.success ? 1 : 0, fail: r.success ? 0 : 1 });
+      for (const r of results) {
+        if (!r.success) q.miss.run({ id: r.id });
+        else {
+          q.hit.run({ id: r.id });
+          q.learned.run({ id: r.id, need: HARD_STREAK });
+        }
+      }
       return list();
     }),
 

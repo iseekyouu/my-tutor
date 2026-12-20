@@ -101,6 +101,11 @@ button.speak.failed { opacity: .35; }
 .prompt .note { font-size: 16px; font-weight: 400; margin-top: 6px; }
 button.start { background: var(--accent); color: #fff; border: none; font-size: 18px; padding: 16px; border-radius: var(--radius); font-weight: 600; }
 button.start:hover:not(:disabled) { background: var(--accent); filter: brightness(1.08); }
+/* «Начать обучение» и рядом «Трудные» (ошибок больше, чем верных) */
+.start-row { display: flex; gap: 8px; }
+.start-row > .start { flex: 1; }
+.start-row > .start.hard { flex: 0 0 auto; background: var(--accent-2); color: var(--accent); border: 1px solid var(--accent); }
+.start-row > .start.hard:hover { background: var(--accent-2); }
 
 input:not([type]), input[type="text"], textarea, .search {
   width: 100%; padding: 11px 12px; border-radius: 10px; border: 1px solid var(--line);
@@ -191,7 +196,7 @@ button.tag:hover:not(:disabled) { background: var(--accent); color: #fff; }
 }
 .empty { color: var(--muted); margin: 4px 0; }
 .words { list-style: none; margin: 0; padding: 0; }
-.words li { display: grid; grid-template-columns: 1fr 1fr auto auto; gap: 8px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+.words li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 2.2em auto; gap: 8px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
 .words li:first-child { border-top: none; }
 .words li.editable { cursor: pointer; border-radius: 8px; transition: background .12s; padding-inline: 8px; margin-inline: -8px; }
 .words li.editable:hover { background: var(--accent-2); }
@@ -209,6 +214,9 @@ button.tag:hover:not(:disabled) { background: var(--accent); color: #fff; }
 .words .w { font-size: 18px; font-weight: 500; overflow-wrap: anywhere; }
 .words .t { color: var(--muted); overflow-wrap: anywhere; }
 .words .score { font-size: 13px; color: var(--muted); }
+.hard-mark { white-space: nowrap; color: var(--warn); }
+/* колонка серии трудного слова — постоянной ширины, чтобы колонки слова и перевода не сдвигались */
+.words .score { text-align: right; }
 .words .given { font-size: 13px; color: var(--bad); }
 /* «Надо повторить» — строками: вопрос, правильный ответ (главное), свой ответ */
 .words.repeat li { display: flex; flex-direction: column; align-items: stretch; gap: 2px; padding: 10px 0; }
