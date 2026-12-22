@@ -95,6 +95,8 @@ export function Dictionary({ words, onAdd, onUpdate, onDelete, onBulkTags, onSta
   const tagNames = allTags.map(([t]) => t);
   // Подсказки при добавлении: слова словаря, в том числе из фраз
   const completions = useMemo(() => completionsFrom(words), [words]);
+  // В правке — без самого редактируемого слова, иначе оно подсказывает само себя
+  const editCompletions = useMemo(() => completionsFrom(words.filter((w) => w.id !== editId)), [words, editId]);
   // Недавние теги: по словам от новых к старым (словарь отсортирован так с сервера)
   const recentTags = useMemo(() => [...new Set(words.flatMap((w) => w.tags))], [words]);
   // Выбранный тег мог исчезнуть (последнее слово удалили или переименовали тег)
@@ -479,7 +481,7 @@ export function Dictionary({ words, onAdd, onUpdate, onDelete, onBulkTags, onSta
                 }}
               >
                 <div className="translations">
-                  <ToneInput value={editWord} onChange={setEditWord} onEnter={saveEdit} autoFocus />
+                  <ToneInput value={editWord} onChange={setEditWord} onEnter={saveEdit} autoFocus completions={editCompletions} />
                   <ThaiFillButton word={editWord} thai={editTh} english={editEn} translation={editTr} onFill={setEditTh}>
                     <ToneInput value={editTh} onChange={setEditTh} onEnter={saveEdit} placeholder="ไทย — тайское написание" tones={false} />
                   </ThaiFillButton>

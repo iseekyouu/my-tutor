@@ -93,7 +93,6 @@ export const ToneInput = forwardRef<ToneInputHandle, Props>(function ToneInput(
             setHidden(false);
           }}
           onSelect={syncCaret}
-          onFocus={() => setHidden(false)}
           onBlur={() => setHidden(true)}
           onKeyDown={(e) => {
             if (list.length && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
