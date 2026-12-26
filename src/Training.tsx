@@ -177,12 +177,12 @@ export function Training({ queue, settings, onFinish, onUpdate }: Props) {
     setPhase({ kind: "answered", success, revealed });
   }
 
-  /** Слово точно знаю — засчитать без ввода и сразу дальше. */
+  /** Слово точно знаю — засчитать без ввода. Как при верном ответе: в поле правильный вариант, пауза и дальше. */
   function know() {
     if (phase.kind !== "ask") return;
-    const list = [...results, { word: current, success: true, given: "", revealed: false, known: true }];
-    setResults(list);
-    next(list);
+    setResults([...results, { word: current, success: true, given: "", revealed: false, known: true }]);
+    setEditing(false);
+    setPhase({ kind: "answered", success: true, revealed: false });
   }
 
   /** Последний ответ — засчитать как верный и сразу дальше. */
@@ -313,7 +313,7 @@ export function Training({ queue, settings, onFinish, onUpdate }: Props) {
               <Icon name="eye-off" />
             </button>
             <button className="primary" onClick={() => settle(false)} disabled={phase.kind !== "ask" || !answer.trim()}>Проверить</button>
-            <button className="btn-icon know-btn" onClick={know} disabled={phase.kind !== "ask"} title="Знаю — засчитать без проверки и перейти к следующему" aria-label="Знаю">
+            <button className="btn-icon know-btn" onClick={know} disabled={phase.kind !== "ask"} title="Знаю — засчитать без проверки" aria-label="Знаю">
               <Icon name="skip" />
             </button>
           </div>
